@@ -604,3 +604,32 @@ rebuild is long), or as a v1.5 follow-up.
 - Android: `AndroidNowMeSearchEnvironment.start()` in `RevengeApplication` sets the phone policy
   and tracks `NET_CAPABILITY_NOT_METERED` on the default network.
 - Tests: `composeApp/src/desktopTest/.../nowme/search/NowMeSearchQueryTest.kt`.
+
+### 8.3 Tests and measurements (gz-vm, 2026-12-19)
+
+- Rust: `matrix-sdk-search` 34 passed (10 new NowMe tests); `matrix-sdk` search tests 24 passed
+  (3 new: depth steps, progress fraction, progress reporting; plus `only_rooms`);
+  `matrix-sdk-ui` 3 + 1 integration passed; `cargo check -p matrix-sdk-ffi` clean. matrix-sdk
+  tests need `--features experimental-search,bundled-sqlite` (no system libsqlite3 on gz-vm).
+- `:composeApp:desktopTest`: `NowMeSearchQueryTest` 10/10.
+- Builds: `:androidApp:assembleDebug -PandroidAbi=arm64-v8a` OK; desktop
+  `:composeApp:syncReleaseLinuxPackageRoot` with the Debian 12 compat toolchain (Temurin + zig)
+  OK, glibc check passed.
+- Synthetic corpus, **index level only** (no event loading), release build, encrypted on-disk
+  indexes, 4-20 random words per message
+  (`cargo test -p matrix-sdk-search --release nowme::tests::measure -- --ignored --nocapture`):
+
+  | Corpus | Index size | Open all room indexes | Query over all rooms (first 100 hits per room), p50 / p95 |
+  |---|---|---|---|
+  | 200 rooms x 500 msgs | 9.6 MB (96 B/msg) | 22 ms | full word 5.3 / 6.4 ms; prefix `rist` 5.0 / 5.1 ms; two prefixes 2.6 / 2.7 ms; no hits 0.5 ms |
+  | 1,000 rooms x 100 msgs | 13.2 MB (132 B/msg) | 87 ms | full word 10.4 / 17.9 ms; prefix 9.4 / 10.7 ms; folded `perche` 12.0 / 16.5 ms; no hits 2.7 ms |
+
+  Prefix and folded queries cost the same as full words. Real first-page latency adds event
+  resolution (store or `/event`, 10 at a time) and is measured on Giacomo's account with
+  `NOWME_SEARCH_PROBE`.
+
+### 8.4 Next (Day 2)
+
+`NowMeGlobalSearchViewModel` (multi-account, debounce, pagination), `ChatMatcher`,
+`ResultMerger`, `SnippetBuilder`, `SearchHistoryStore`, `NetworkCatalog`, with tests; then Day 3
+UI with the always-visible search box on phone and desktop.
