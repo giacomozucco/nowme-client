@@ -15,6 +15,7 @@ import chat.schildi.revenge.androidWindowManager
 import chat.schildi.revenge.database.push.PushRegistrationEntity
 import chat.schildi.revenge.database.revengeDatabase
 import chat.schildi.revenge.glue.RevengeOkHttpClient
+import chat.schildi.revenge.nowme.NowMeConfig
 import chat.schildi.revenge.preferences.RevengePrefs
 import co.touchlab.kermit.Logger
 import io.element.android.libraries.matrix.api.core.SessionId
@@ -39,7 +40,7 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.uuid.Uuid
 
-const val DEFAULT_GATEWAY = "https://up.schildi.chat/_matrix/push/v1/notify"
+const val DEFAULT_GATEWAY = NowMeConfig.PUSH_GATEWAY_URL
 const val MATRIX_NOTIFY_PATH = "/_matrix/push/v1/notify"
 val DEFINITE_NON_GATEWAY_CODES = setOf(401, 403, 404, 405, 406)
 
@@ -240,7 +241,7 @@ object AndroidPushRegistrationHandler {
                     pushKey = registration.endpoint,
                     appId = pushAppId,
                     url = gateway,
-                    appDisplayName = "SchildiChat Revenge",
+                    appDisplayName = NowMeConfig.APP_NAME,
                     deviceDisplayName = deviceName,
                     profileTag = "mobile_",
                     lang = "en",

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NowMe
+Comment=Matrix chat client
+Exec=nowme %u
+Icon=nowme
+Categories=Network;Chat;InstantMessaging;
+MimeType=x-scheme-handler/matrix;
+Terminal=false
+StartupWMClass=chat-schildi-revenge-MainKt

@@ -9,11 +9,13 @@
 
 package chat.schildi.revenge.bugreport
 
+import chat.schildi.revenge.nowme.NowMeConfig
+
 object RageshakeConfig {
     /**
-     * The URL to submit bug reports to.
+     * The URL to submit bug reports to. Null disables bug reports (NowMe).
      */
-    const val BUG_REPORT_URL = "https://rageshake.schildi.chat/api/submit"
+    val BUG_REPORT_URL: String? = NowMeConfig.BUG_REPORT_URL
 
     /**
      * As per https://github.com/matrix-org/rageshake:

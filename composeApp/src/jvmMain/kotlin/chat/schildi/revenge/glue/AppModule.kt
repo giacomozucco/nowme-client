@@ -5,6 +5,7 @@ import chat.schildi.lib.preferences.ScPreferencesStore
 import chat.schildi.revenge.BuildInfo
 import chat.schildi.revenge.ScCoroutines
 import chat.schildi.revenge.config.ScAppDirs
+import chat.schildi.revenge.nowme.NowMeConfig
 import chat.schildi.revenge.preferences.RevengePrefs
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
@@ -35,7 +36,7 @@ val RevengeOkHttpClient = OkHttpClient.Builder().apply {
             chain.proceed(
                 chain.request()
                     .newBuilder()
-                    .header("User-Agent", "SchildiChat Revenge $platformVersionName")
+                    .header("User-Agent", "${NowMeConfig.APP_NAME} $platformVersionName")
                     .build()
             )
         }
@@ -73,8 +74,8 @@ object AppModule {
         return BuildMeta(
             buildType = if (BuildInfo.DEBUG) BuildType.DEBUG_SC else BuildType.RELEASE_SC,
             isDebuggable = true,
-            applicationName = "SchildiChat Revenge",
-            productionApplicationName = "SchildiRevenge",
+            applicationName = NowMeConfig.APP_NAME,
+            productionApplicationName = NowMeConfig.APP_NAME,
             applicationId = platformApplicationId,
             lowPrivacyLoggingEnabled = false,
             versionName = platformVersionName,

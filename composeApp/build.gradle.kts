@@ -405,8 +405,9 @@ tasks.matching {
 
 val calVer: String = ZonedDateTime.now(ZoneOffset.UTC)
     .format(DateTimeFormatter.ofPattern("yy.MM.dd"))
-val composePackageName = "SchildiChatRevenge"
-val linuxPackageName = "schildichat-revenge"
+// NowMe: own desktop package name so it installs next to SchildiChat Revenge
+val composePackageName = "NowMe"
+val linuxPackageName = "nowme"
 val linuxXWaylandDesktopId = "chat-schildi-revenge-MainKt"
 val nativePackageName = if (org.gradle.internal.os.OperatingSystem.current().isLinux) {
     linuxPackageName
@@ -436,8 +437,8 @@ compose.desktop {
             )
             packageName = nativePackageName
             packageVersion = calVer
-            vendor = "SchildiChat"
-            description = "SchildiChat Revenge"
+            vendor = "NowMe"
+            description = "NowMe (fork of SchildiChat Revenge)"
 
             fileAssociation(
                 mimeType = "x-scheme-handler/matrix",
@@ -468,7 +469,7 @@ compose.desktop {
 
                 iconFile.set(rootProject.file("res/src/commonMain/composeResources/drawable-xxxhdpi/ic_launcher.png"))
 
-                debMaintainer = "SpiritCroc <shire@spiritcroc.de>"
+                debMaintainer = "Giacomo Zucco"
                 rpmLicenseType = "AGPL-3.0-only"
             }
 

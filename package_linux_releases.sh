@@ -24,7 +24,7 @@ fi
 
 linux_root="composeApp/build/compose/binaries/main-release/linux-package-root"
 appimage_root="composeApp/build/compose/binaries/main-release/appimage-root"
-appimage_outfile="schildichat-revenge-x86_64-$app_version.AppImage"
+appimage_outfile="nowme-x86_64-$app_version.AppImage"
 release_out="release/$app_version"
 
 echo "Building Linux packages for $app_version"
@@ -52,9 +52,9 @@ VERSION="$app_version" nfpm package -f nfpm.yaml -p archlinux -t "$release_out"
 # AppImage specific files
 rm -rf "$appimage_root"
 cp -a "$linux_root" "$appimage_root"
-install -Dm644 "$linux_root/usr/share/applications/schildichat-revenge.desktop" "$appimage_root/schildichat-revenge.desktop"
-install -Dm644 "$linux_root/usr/share/icons/hicolor/192x192/apps/schildichat-revenge.png" "$appimage_root/schildichat-revenge.png"
-printf '#!/bin/sh\nexec "$(dirname "$0")/opt/schildichat-revenge/bin/schildichat-revenge" "$@"\n' > "$appimage_root/AppRun"
+install -Dm644 "$linux_root/usr/share/applications/nowme.desktop" "$appimage_root/nowme.desktop"
+install -Dm644 "$linux_root/usr/share/icons/hicolor/192x192/apps/nowme.png" "$appimage_root/nowme.png"
+printf '#!/bin/sh\nexec "$(dirname "$0")/opt/nowme/bin/nowme" "$@"\n' > "$appimage_root/AppRun"
 chmod 755 "$appimage_root/AppRun"
 
 # Build appimage
