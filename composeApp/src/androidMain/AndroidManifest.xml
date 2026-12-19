@@ -12,16 +12,8 @@
             </intent-filter>
         </service>
 
-        <receiver
-            android:name="chat.schildi.revenge.push.FossFcmDistributor"
-            android:enabled="true"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="org.unifiedpush.android.distributor.feature.BYTES_MESSAGE" />
-                <action android:name="org.unifiedpush.android.distributor.REGISTER" />
-                <action android:name="org.unifiedpush.android.distributor.UNREGISTER" />
-            </intent-filter>
-        </receiver>
+        <!-- NowMe: no embedded FCM distributor (upstream FossFcmDistributor). Pushes go through an
+             external UnifiedPush distributor, e.g. the ntfy app pointed at our own ntfy server. -->
         <receiver
             android:name="chat.schildi.revenge.notification.NotificationActionReceiver"
             android:exported="false" />

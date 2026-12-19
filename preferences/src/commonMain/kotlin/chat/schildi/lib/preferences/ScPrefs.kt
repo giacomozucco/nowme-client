@@ -667,7 +667,7 @@ object ScPrefs {
         ScPrefScreen("NOTIFICATIONS", Res.string.pref_category_notifications, Res.string.pref_category_notifications_summary, listOf(
             DESKTOP_NOTIFICATIONS,
             PUSH_NOTIFICATIONS,
-            FORCE_FCM_DISTRIBUTOR,
+            // NowMe: FORCE_FCM_DISTRIBUTOR hidden, there is no embedded FCM distributor.
             NOTIFICATION_ONLY_ALERT_ONCE,
             PUSH_HISTORY,
             ScPrefCategory("NOTIFICATION_ACTIONS", Res.string.pref_category_notification_actions, null, listOf(

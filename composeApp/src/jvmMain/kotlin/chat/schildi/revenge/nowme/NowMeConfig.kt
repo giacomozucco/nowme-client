@@ -17,27 +17,33 @@ object NowMeConfig {
     const val APP_NAME = "NowMe"
 
     /**
-     * UnifiedPush / Matrix push gateway used when the distributor does not provide its own.
-     *
-     * TODO(nowme): our own push gateway is not set up yet. This is a placeholder on our
-     *  homeserver host; pushes relying on the default gateway will not work until a gateway
-     *  answering at this path exists.
+     * Our ntfy server on gz-vm (Tailscale Funnel, port 8443). It is both the UnifiedPush
+     * distributor server (the ntfy Android app subscribes to it) and the Matrix push gateway.
      */
-    const val PUSH_GATEWAY_URL = "https://gz-vm.tail37de5f.ts.net/_matrix/push/v1/notify"
+    const val NTFY_BASE_URL = "https://gz-vm.tail37de5f.ts.net:8443"
 
     /**
-     * WebPush-to-FCM gateway for the embedded FOSS FCM distributor.
-     * Upstream uses SpiritCroc's gateway at up.spiritcroc.de together with its VAPID key.
+     * Matrix push gateway used when the distributor's server does not announce its own.
      *
-     * TODO(nowme): our own push gateway is not set up yet. Both values are placeholders:
-     *  the endpoint points at our host (no gateway there yet), and the VAPID public key is
-     *  still upstream's, kept only so the distributor's registration flow stays valid.
-     *  Replace both once we run our own gateway with its own VAPID key pair.
+     * Normally the gateway is discovered from the UnifiedPush endpoint: for an endpoint like
+     * `https://gz-vm.tail37de5f.ts.net:8443/upXXXX` the client asks
+     * `https://gz-vm.tail37de5f.ts.net:8443/_matrix/push/v1/notify`, ntfy answers
+     * `{"unifiedpush":{"gateway":"matrix"}}`, and that URL is used. This fallback is the same
+     * gateway, so Synapse always pushes through our ntfy. Note that ntfy only accepts pushkeys
+     * that live on its own base URL, so distributors pointed at other servers need their own gateway.
+     *
+     * Upstream fell back to SchildiChat's up.schildi.chat.
      */
-    const val FCM_GATEWAY_VAPID_PUBLIC_KEY =
-        "BHX_kWKtwJNHO0oQrbyvyDpB0_FIs5ZnzlOZ5lwBtocEE55GJkcBfuPJfkEt1zjBseFdG_eGJrrmiwSm8N_vIUA"
-    fun fcmGatewayEndpoint(token: String): String =
-        "https://gz-vm.tail37de5f.ts.net/_matrix/push/v1/notify?t=$token"
+    const val PUSH_GATEWAY_URL = "$NTFY_BASE_URL/_matrix/push/v1/notify"
+
+    /*
+     * Upstream also ships an embedded FOSS FCM distributor (UnifiedPush embedded-fcm-distributor)
+     * that registers with Google's FCM and relays through SpiritCroc's gateway at up.spiritcroc.de
+     * with its VAPID key. NowMe removes it entirely (library, manifest receiver, FossFcmDistributor,
+     * and the "Force FCM distributor" setting): the phone has no Google Play services and pushes
+     * must not go through Google or third-party gateways. Without an external distributor
+     * installed, NowMe simply gets no push notifications (it still syncs while open).
+     */
 
     /**
      * Rageshake bug report endpoint. Null disables bug report uploads

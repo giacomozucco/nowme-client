@@ -17,8 +17,11 @@ The fork is kept as close to upstream as possible, so that upstream merges stay 
 - External SchildiChat/SpiritCroc services are not used. Endpoints live in one place:
   `composeApp/src/jvmMain/kotlin/chat/schildi/revenge/nowme/NowMeConfig.kt`.
   - Bug reports (rageshake): disabled.
-  - Push gateway: placeholder on our homeserver host. **Our own push gateway is not set up yet**,
-    so push notifications through the default gateway or the embedded FCM distributor do not work.
+  - Push (Android): UnifiedPush only, through an external distributor. The intended setup is the
+    ntfy Android app (F-Droid) subscribed to our ntfy server `https://gz-vm.tail37de5f.ts.net:8443`,
+    which is also the Matrix push gateway (`/_matrix/push/v1/notify`). Upstream's embedded FOSS FCM
+    distributor (Google FCM + SpiritCroc's gateway) is removed, together with its "Force FCM
+    distributor" setting.
 
 ## Building
 
