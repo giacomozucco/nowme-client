@@ -127,7 +127,7 @@ kotlin {
                 implementation(libs.androidx.exifinterface)
                 implementation(libs.androidx.lifecycle.process)
                 implementation(libs.unifiedpush.connector)
-                implementation(libs.unifiedpush.fcm)
+                // NowMe: embedded FCM distributor (libs.unifiedpush.fcm) removed, see NowMeConfig.
                 implementation(libs.androidx.work.runtime)
                 // Provides attachAppDirs(), which initializes AppDirs with the Android context.
                 implementation(libs.appdirs)

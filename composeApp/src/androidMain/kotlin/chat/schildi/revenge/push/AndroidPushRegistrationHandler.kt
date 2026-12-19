@@ -72,13 +72,14 @@ object AndroidPushRegistrationHandler {
             RevengePrefs.combinedSettingFlow { lookup ->
                 Pair(
                     ScPrefs.PUSH_NOTIFICATIONS.safeLookup(lookup),
-                    ScPrefs.FORCE_FCM_DISTRIBUTOR.safeLookup(lookup),
+                    // NowMe: no embedded FCM distributor, so "force FCM" is never honoured.
+                    false,
                 )
             },
             androidWindowManager.windows.map { it.isEmpty() }.distinctUntilChanged(),
             UiState.knownSessionIds,
             UiState.mutedAccounts,
-        ) { (enabled, forceFcm), backgrounded, sessionIds, muted ->
+        ) { (enabled, _), backgrounded, sessionIds, muted ->
             if (backgrounded || muted == null) {
                 return@combine
             }
@@ -114,12 +115,8 @@ object AndroidPushRegistrationHandler {
             log.v { "Push state: registered=${registeredSessions.size}, adding=${needsRegistration.size}, removing=${needsUnregistration.size}" }
             if (needsEndpoint.isNotEmpty()) {
                 log.i { "Try registering push endpoints for ${needsEndpoint.size} sessions" }
-                val selected = if (forceFcm) {
-                    UnifiedPush.saveDistributor(RevengeApplication.instance, pushAppId)
-                    true
-                } else {
-                    tryUseCurrentOrDefaultDistributor(activity)
-                }
+                // NowMe: the app has no embedded distributor; always use the external one (ntfy).
+                val selected = tryUseCurrentOrDefaultDistributor(activity)
                 if (selected) {
                     newRegistrations.forEach { registration ->
                         pushDao.insertPushRegistration(registration)
