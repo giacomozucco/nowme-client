@@ -1,6 +1,6 @@
 package chat.schildi.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import io.github.kdroidfilter.platformtools.darkmodedetector.isSystemInDarkMode
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -91,7 +91,9 @@ val MaterialTheme.scExposures: ScThemeExposures
 @Composable
 fun prefersDarkTheme(): Boolean {
     return if (ScPrefs.THEME_FOLLOW_SYSTEM.value()) {
-        isSystemInDarkTheme()
+        // NowMe: Compose's isSystemInDarkTheme() is always false on Linux; this detector
+        // follows GNOME/KDE/portal settings live (and falls back to the platform default elsewhere).
+        isSystemInDarkMode()
     } else {
         ScPrefs.THEME_DARK.value()
     }
