@@ -606,7 +606,8 @@ object ScPrefs {
 
     // Misc
     val SHOW_ADVANCED_ROOM_CREATION_PARAMETERS = ScBoolPref("SHOW_ADVANCED_ROOM_CREATION_PARAMETERS", false, Res.string.pref_show_advanced_room_creation_parameters_title, Res.string.pref_show_advanced_room_creation_parameters_summary)
-    val AUTOMATIC_BACK_PAGINATION = ScBoolPref("AUTOMATIC_BACK_PAGINATION", false, Res.string.pref_automatic_back_pagination_title)
+    // NowMe: on by default, the search index backfill needs it
+    val AUTOMATIC_BACK_PAGINATION = ScBoolPref("AUTOMATIC_BACK_PAGINATION", true, Res.string.pref_automatic_back_pagination_title)
     val THREADED_UNREAD_COUNTS = ScBoolPref("THREADED_UNREAD_COUNTS", true, Res.string.pref_threaded_unread_counts_title, Res.string.pref_threaded_unread_counts_summary)
 
     // Advanced / low-level stuff

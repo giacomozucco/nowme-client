@@ -1,11 +1,42 @@
 # NowMe global search: UX spec and implementation plan
 
-Status: **design proposal, awaiting approval**. No feature code yet.
-Branch: `nowme/search-spec`. Date: 2026-12-19.
+Status: **approved 2026-12-19** (decisions in section 0); **phase 1 implemented** (Day 1 + SDK
+patch, see section 8). Branch: `nowme/search`. SDK patch: branch `nowme/search` of
+[giacomozucco/nowme-matrix-rust-sdk](https://github.com/giacomozucco/nowme-matrix-rust-sdk).
 
 Goal: Beeper-like global search across all chats (mostly bridged Telegram / WhatsApp /
 Signal rooms on our own Synapse, plus some native, possibly encrypted, Matrix rooms), on
 Android (touch) and Linux desktop (keyboard-first), with excellent UX, in 4-6 days of work.
+
+---
+
+## 0. Decisions (Giacomo, 2026-12-19)
+
+These override anything below that says otherwise.
+
+1. **SDK patch: yes**, on our own public fork of the Rust SDK
+   (`giacomozucco/nowme-matrix-rust-sdk`, Apache-2.0 like upstream): prefix matching, accent
+   folding, exact room-set restriction, backfill progress and configurable depth (section 3.7,
+   items 1-4).
+2. **Server search** (Synapse `/search`) **on by default** for unencrypted, bridged rooms. The
+   Synapse DB is PostgreSQL 17.
+3. **Local history depth:** desktop **12 months**; phone **3 months**, backfill **on Wi-Fi only**
+   (and only with the app in the foreground).
+4. The **inbox search box becomes global search**.
+5. **Changed from the proposal:** the search box is **always visible on desktop too**, like on
+   the phone (not only behind Ctrl+K). The shortcuts stay as focus shortcuts: **Ctrl+K** in the
+   inbox, **Ctrl+Shift+F** from anywhere.
+6. Search covers **all logged-in accounts** together.
+7. **Recent searches** stored on the device only, **on by default**.
+8. **Newest first**; relevance sort later.
+
+Implementation choices that follow from them:
+
+- Prefix matching applies to **every** word of the query, not only the last one (one line in the
+  query parser; `rist piaz` finds "ristorante in piazza"). Phrases stay exact. This replaces the
+  "send the last word after a pause" workaround of 2.7.
+- Desktop backfill sweeps 4 weeks at a time (13 sweeps for 52 weeks) instead of week by week, so
+  a deep backfill over ~1,000 rooms does not need 52 passes with the 1 s foreground pacing.
 
 ---
 
@@ -136,9 +167,8 @@ messages on one page), highlighting and filters.
 - **Phone:** a persistent search pill at the top of the inbox ("Search chats and messages"),
   replacing the magnifier icon on the inbox only. Tap to focus; results replace the chat list
   in place. Back clears focus first, then the query (current `PlatformBackHandler` behaviour).
-- **Desktop:**
-  - In the inbox, **Ctrl+K** (existing binding) focuses the same search box, which is now
-    global. `/` with nothing focused does the same (Beeper/Slack habit) [later].
+- **Desktop:** the same search box is **always visible** at the top of the inbox (decision 5).
+  - In the inbox, **Ctrl+K** (existing binding) focuses it; it is now global. `/` with nothing focused does the same (Beeper/Slack habit) [later].
   - **Ctrl+Shift+F** from anywhere (any window, any destination): jump to global search with
     the current text selection or empty query.
   - In a conversation, **Ctrl+K** keeps the in-chat search (instant filter of loaded
@@ -228,7 +258,7 @@ walks recent queries (fills the existing TODO in `handleSearchEvent`).
 | Index still building | Banner at the top of Messages: "Indexing message history on this device: 120 of 340 chats" (or indeterminate "Indexing recent history" if we keep the stock SDK) with a small (i) explaining that the server already covers unencrypted chats. |
 | Server unreachable / offline | Inline note "Server search unavailable, showing results from this device only". Local results still shown. |
 | Search disabled (index off) | Chats-only search + a card "Turn on message search" linking to the setting. |
-| Partial word | Chats match substrings instantly; messages match whole words locally and prefixes on the server (see risk R1). The last word is sent to the index once typing pauses (250 ms) or a space is typed. |
+| Partial word | Chats match substrings instantly; messages match prefixes of every word, locally (SDK patch) and on the server. |
 
 ### 2.8 Keyboard map (desktop)
 
@@ -263,14 +293,14 @@ Measured on Giacomo's real account (expect ~1,000+ joined rooms).
 
 | v1 (this 4-6 day plan) | Later |
 |---|---|
-| Local index on, SDK backfill (3 months) on desktop and phone | Deeper or full-history backfill, per-chat "index all history" action |
+| Local index on, SDK backfill: 12 months desktop, 3 months phone (Wi-Fi only) | Deeper or full-history backfill, per-chat "index all history" action |
 | Global search in inbox: Chats + Messages groups, snippets with highlight | People group from user directory |
 | Jump to message in context, state restore on back | Thread-aware jump (open thread pane) |
 | Filters: chat, person, network, date, type (links/media/files/voice) | Inline operators if not done in v1; saved searches |
 | Scope toggle in conversation search | "Search in this chat" in room context menu |
 | Recent searches (queries + chats) | Media grid results with thumbnails |
 | Server `/search` for unencrypted rooms, merged with local (days 5-6) | Relevance sort option (server rank) |
-| Indexing banner (indeterminate, or % with SDK patch) | Exact per-room coverage indicator |
+| Indexing banner with % (SDK patch) | Exact per-room coverage indicator |
 | Keyboard map above | `/` shortcut, command bar `search` |
 
 ---
@@ -352,7 +382,7 @@ Kept to a handful of small, clearly marked (`// NowMe`) edits:
 | `matrix/.../featureflag/api/FeatureFlags.kt` | `MessageSearch.defaultValue = true` (one line). |
 | `preferences/.../ScPrefs.kt` | default of `AUTOMATIC_BACK_PAGINATION` to `true` for NowMe (one line), or override in `StaticRevengeSdkConfig`. Needed by the SDK backfill. |
 | `compose/destination/inbox/InboxScreen.kt` | when the query is non-blank and NowMe search is on, render `NowMeSearchResults` instead of the room list (~5 lines). Empty focused box: `RecentSearches`. |
-| `compose/destination/inbox/InboxTopNavigation.kt` | phone: persistent search pill instead of the icon (~5 lines). |
+| `compose/destination/inbox/InboxTopNavigation.kt` | persistent search box instead of the icon, phone **and desktop** (decision 5) (~5 lines). |
 | `model/InboxViewModel.kt` | forward `onSearchType/Enter/Cleared` to the NowMe view model (~5 lines). |
 | `model/conversation/ConversationViewModel.kt` + `ConversationScreen.kt` | "Search full history of this chat" row and scope toggle when in-chat search is active (~15 lines). |
 | `config/.../keybindings/Action.kt`, `keybindings-default.toml`, `KeyboardActionHandler.kt` | new `Action.Global.NowMeSearch` bound to Ctrl+Shift+F; Up/Down recent queries (~20 lines). |
@@ -402,7 +432,7 @@ sit beside theirs.
 - Opening a server-only hit uses the same focused timeline (the SDK fetches `/context`).
 - Setting "Use server search for unencrypted chats" (default on: it is our own server).
 
-### 3.7 Optional SDK patch (needs approval, see open questions)
+### 3.7 SDK patch (approved; items 1-4 done in phase 1, see section 8)
 
 A small patch set on a NowMe branch of the `matrix-rust-sdk` submodule fork, ~150 lines of
 Rust, each item independent:
@@ -504,7 +534,7 @@ rebuild is long), or as a v1.5 follow-up.
 
 ---
 
-## 7. Open questions for Giacomo
+## 7. Open questions for Giacomo (answered: see section 0)
 
 1. **SDK patch:** OK to carry a small NowMe patch on our own fork of the
    `matrix-rust-sdk` submodule (prefix matching, room scoping, backfill progress and depth,
@@ -521,3 +551,56 @@ rebuild is long), or as a v1.5 follow-up.
 7. **Recent searches:** OK to store them on disk (local only), on by default?
 8. **Ordering:** newest first (Beeper-style, the only order the local index supports), with
    relevance as a later option?
+
+---
+
+## 8. Phase 1 (Day 1 + SDK patch): what was done
+
+### 8.1 SDK fork
+
+- Fork: `giacomozucco/nowme-matrix-rust-sdk` (of `SchildiChat/matrix-rust-sdk`), branch
+  `nowme/search` = SchildiChat `ad832aba` + one commit. The app's `.gitmodules` points to it;
+  nothing else in the build changes (see NOWME.md).
+- `matrix-sdk-search` (`src/nowme.rs` + one line each in `schema.rs`, `index/mod.rs`,
+  `index/builder.rs`, `lib.rs`): body tokenizer `nowme_folded_v1` = tantivy default +
+  `AsciiFoldingFilter`; `QueryParser::set_field_fuzzy(body, prefix = true, distance = 0)`, so
+  every query term on the body is a prefix. `sender`/`date`/event-id fields are unchanged and
+  exact. Phrases (quoted, or words the tokenizer splits, e.g. URLs) stay exact.
+- **Index format:** the tokenizer name is part of the tantivy schema. Opening an index written by
+  the stock SDK fails the schema check; the encrypted builder (the one the app uses) already
+  deletes and recreates on any open error, and the unencrypted builder now does the same on a
+  schema mismatch. The `reindexed-v1` marker becomes `reindexed-v2-nowme`, so the next backfill
+  re-indexes everything stored in the event cache in the new format. Tested with a real
+  stock-format index on disk.
+- `matrix-sdk`: `GlobalSearchBuilder::only_rooms(&[OwnedRoomId])` (exact scope; other rooms'
+  indexes are not even opened); `EventCache::run_search_backfill_with(strategy,
+  SearchBackfillDepth { max_weeks, weeks_per_step }, on_progress)`, with
+  `SearchBackfillProgress { phase: Reindexing|Sweeping|Finished, total_rooms, rooms_reindexed,
+  step, total_steps, rooms_in_step, rooms_done_in_step, rooms_drained, weeks_done, max_weeks }`.
+  `run_search_backfill` keeps the stock behaviour (13 weeks, no progress).
+- `matrix-sdk-ui`: `SearchService::set_query_in_rooms`. FFI: `SearchService.setQueryInRooms(query,
+  roomIds)`, `Client.runSearchBackfillWithDepth(strategy, depth, listener)` with
+  `SearchBackfillProgressListener.onProgress`.
+
+### 8.2 App
+
+- `FeatureFlags.MessageSearch` default `true`; `ScPrefs.AUTOMATIC_BACK_PAGINATION` default `true`
+  (still switchable in developer options; without it the backfill is a no-op and the controller
+  reports `Unavailable`).
+- `chat.schildi.matrixsdk.nowme.search` (matrix module):
+  - `NowMeSearchQuery`: text + senders + date range + links-only + room set -> tantivy query
+    (escaping copied from Element X's `TantivyQueryEscaper`; each word required, prefix by the SDK).
+  - `NowMeMessageSearch`: `MessageSearch` over the SDK `SearchService`, taking a
+    `NowMeSearchQuery`; uses `setQueryInRooms` for exact scope; a blank query clears results.
+  - `NowMeSearchEnvironment` / `NowMeBackfillPolicy`: desktop 52 weeks in 4-week sweeps, always;
+    phone 13 weeks week by week, unmetered network and app in foreground only.
+  - `SearchBackfillController`: one per session (started in `RustMatrixClient` when the index is
+    on), waits for the first sync, runs `runSearchBackfillWithDepth(FOREGROUND, ...)`, cancels
+    when the policy blocks it and restarts when allowed, exposes `StateFlow<NowMeBackfillState>`
+    (Idle / Waiting / Running(progress) / Done / Unavailable) for the indexing banner;
+    `rerunIfOlderThan()` for "search opened".
+  - `NowMeSearchProbe`: `NOWME_SEARCH_PROBE='q1|q2' nowme` logs time to first page and hit count
+    per query (by position, never the text) after the first sync and after the backfill.
+- Android: `AndroidNowMeSearchEnvironment.start()` in `RevengeApplication` sets the phone policy
+  and tracks `NET_CAPABILITY_NOT_METERED` on the default network.
+- Tests: `composeApp/src/desktopTest/.../nowme/search/NowMeSearchQueryTest.kt`.
