@@ -90,6 +90,8 @@ class BugReporter(
         ghIssueNumber: Int? = null,
         onProgress: (percentage: Int) -> Unit = {},
     ): ActionResult {
+        val bugReportUrl = RageshakeConfig.BUG_REPORT_URL
+            ?: return ActionResult.Failure("Bug reports are disabled in NowMe")
         // enumerate files to delete
         val bugReportFiles: MutableList<File> = ArrayList()
         var response: Response? = null
@@ -256,7 +258,7 @@ class BugReporter(
                 }
                 // build the request
                 val request = Request.Builder()
-                    .url(RageshakeConfig.BUG_REPORT_URL)
+                    .url(bugReportUrl)
                     .post(requestBody)
                     .build()
                 var errorMessage: String? = null
