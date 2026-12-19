@@ -59,7 +59,8 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "chat.schildi.revenge"
+        // NowMe: own applicationId so it installs next to SchildiChat (debug adds ".debug")
+        applicationId = "com.giacomozucco.nowme"
         minSdk = 26
         targetSdk = 37
         versionCode = androidVersionCode
