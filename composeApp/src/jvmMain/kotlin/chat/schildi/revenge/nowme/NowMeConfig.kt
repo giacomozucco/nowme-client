@@ -24,8 +24,9 @@ object NowMeConfig {
 
     /**
      * Last-resort Matrix push gateway. Since 26.12.23b the fallback is first read from the
-     * user's server (`.well-known/matrix/client`, key `chat.nowme.push.gateway`), so a new
-     * address does not need a new app build.
+     * user's server (`.well-known/matrix/client`, object [WELL_KNOWN_PUSH_KEY] with field
+     * [WELL_KNOWN_PUSH_GATEWAY_FIELD], i.e. `{"chat.nowme.push": {"gateway": "https://…/_matrix/push/v1/notify"}}`),
+     * so a new address does not need a new app build.
      *
      * Matrix push gateway used when the distributor's server does not announce its own.
      *
@@ -39,6 +40,12 @@ object NowMeConfig {
      * Upstream fell back to SchildiChat's up.schildi.chat.
      */
     const val PUSH_GATEWAY_URL = "$NTFY_BASE_URL/_matrix/push/v1/notify"
+
+    /** Namespaced object in `.well-known/matrix/client` holding NowMe push settings. */
+    const val WELL_KNOWN_PUSH_KEY = "chat.nowme.push"
+
+    /** Field inside [WELL_KNOWN_PUSH_KEY] with the Matrix push gateway URL (https only). */
+    const val WELL_KNOWN_PUSH_GATEWAY_FIELD = "gateway"
 
     /*
      * Upstream also ships an embedded FOSS FCM distributor (UnifiedPush embedded-fcm-distributor)

@@ -59,6 +59,9 @@ interface PushNotificationDao {
     """)
     suspend fun updateEndpoint(instance: String, endpoint: String)
 
+    @Query("UPDATE PushRegistration SET homeserverRegistered = 0 WHERE clientSecret = :instance")
+    suspend fun markHomeserverUnregistered(instance: String)
+
     @Query("SELECT * FROM PushRegistration")
     suspend fun getPushRegistrations(): List<PushRegistrationEntity>
 
