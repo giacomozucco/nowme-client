@@ -23,6 +23,10 @@ object NowMeConfig {
     const val NTFY_BASE_URL = "https://gz-vm.tail37de5f.ts.net:8443"
 
     /**
+     * Last-resort Matrix push gateway. Since 26.12.23b the fallback is first read from the
+     * user's server (`.well-known/matrix/client`, key `chat.nowme.push.gateway`), so a new
+     * address does not need a new app build.
+     *
      * Matrix push gateway used when the distributor's server does not announce its own.
      *
      * Normally the gateway is discovered from the UnifiedPush endpoint: for an endpoint like

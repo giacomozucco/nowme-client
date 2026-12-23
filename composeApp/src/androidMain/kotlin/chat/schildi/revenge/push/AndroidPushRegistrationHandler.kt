@@ -230,7 +230,7 @@ object AndroidPushRegistrationHandler {
                 log.e { "Skip Matrix push registration for ${registration.sessionId}, no endpoint" }
                 return@forEach
             }
-            val gateway = resolveGateway(registration.endpoint, registration.gateway)
+            val gateway = resolveGateway(registration.endpoint, registration.gateway, registration.sessionId)
             val payload = serializeUnifiedPushDefaultPayload(registration.clientSecret)
             log.i { "Registering push for ${registration.sessionId} at ${registration.endpoint} via ${registration.gateway}" }
             client.pushersService.setHttpPusher(
@@ -259,25 +259,45 @@ object AndroidPushRegistrationHandler {
         }
     }
 
-    private fun resolveGateway(endpoint: String, previousGateway: String?): String {
+    /**
+     * NowMe: push gateway announced by the user's own server in `.well-known/matrix/client`
+     * under `chat.nowme.push.gateway` (e.g. giacomozucco.com). Used as the fallback instead of a
+     * gateway address built into the app; [DEFAULT_GATEWAY] is only the last resort.
+     */
+    private fun wellKnownGateway(sessionId: String): String? {
+        val server = sessionId.substringAfter(':', "").takeIf { it.isNotBlank() } ?: return null
+        val request = Request.Builder().url("https://$server/.well-known/matrix/client").get().build()
+        return runCatching {
+            RevengeOkHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body?.string() ?: return@use null
+                Json.parseToJsonElement(body).jsonObject["chat.nowme.push"]
+                    ?.jsonObject?.get("gateway")?.jsonPrimitive?.content
+                    ?.takeIf { it.startsWith("https://") }
+            }
+        }.getOrNull()
+    }
+
+    private fun resolveGateway(endpoint: String, previousGateway: String?, sessionId: String): String {
+        val fallback by lazy { wellKnownGateway(sessionId) ?: DEFAULT_GATEWAY }
         val candidate = runCatching {
             val endpointUri = URI(endpoint)
             URI(endpointUri.scheme, null, endpointUri.host, endpointUri.port, MATRIX_NOTIFY_PATH, null, null).toString()
-        }.getOrNull() ?: return DEFAULT_GATEWAY
+        }.getOrNull() ?: return fallback
         val request = Request.Builder().url(candidate).get().build()
         return runCatching {
             RevengeOkHttpClient.newCall(request).execute().use { response ->
                 when {
                     response.isSuccessful -> {
-                        val body = response.body?.string() ?: return@use DEFAULT_GATEWAY
+                        val body = response.body?.string() ?: return@use fallback
                         val gateway = Json.parseToJsonElement(body).jsonObject["unifiedpush"]
                             ?.jsonObject?.get("gateway")?.jsonPrimitive?.content
-                        candidate.takeIf { gateway == "matrix" } ?: DEFAULT_GATEWAY
+                        candidate.takeIf { gateway == "matrix" } ?: fallback
                     }
-                    response.code in DEFINITE_NON_GATEWAY_CODES -> DEFAULT_GATEWAY
-                    else -> previousGateway ?: DEFAULT_GATEWAY
+                    response.code in DEFINITE_NON_GATEWAY_CODES -> fallback
+                    else -> previousGateway ?: fallback
                 }
             }
-        }.getOrElse { previousGateway ?: DEFAULT_GATEWAY }
+        }.getOrElse { previousGateway ?: fallback }
     }
 }
