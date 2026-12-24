@@ -7,7 +7,6 @@
 
 package chat.schildi.matrixsdk.nowme.search
 
-import chat.schildi.matrixsdk.StaticRevengeSdkConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,9 +67,6 @@ sealed interface NowMeBackfillState {
 
     data class Done(val finishedAtMillis: Long, val weeks: Int) : NowMeBackfillState
 
-    /** Automatic back-pagination is disabled for this client. */
-    data object Unavailable : NowMeBackfillState
-
     data object Failed : NowMeBackfillState
 }
 
@@ -96,18 +92,13 @@ class SearchBackfillController(
     private var finishedGeneration = -1
     private var job: Job? = null
 
-    private val paginationEnabled = StaticRevengeSdkConfig.clientCreationSettings?.enableAutomaticBackPagination
-
     @OptIn(FlowPreview::class)
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch(Dispatchers.IO) {
             isSyncRunning.first { it }
             NowMeSearchProbe.runFromEnvironment(client, "sync running")
-            if (paginationEnabled == false) {
-                mutableState.value = NowMeBackfillState.Unavailable
-                return@launch
-            }
+            // Explicit search backfill follows its own policy, independent of global SDK pagination.
             combine(generation, environment.isNetworkUnmetered, environment.isAppActive) { gen, unmetered, active ->
                 gen to environment.policy.blockedReason(unmetered, active)
             }
