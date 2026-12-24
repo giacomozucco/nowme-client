@@ -82,7 +82,8 @@ class RustMatrixClientFactory(
         // This secret is called 'passphrase' for historical reasons, but it can be a raw key or an actual passphrase
         val clientSecret = sessionData.passphrase?.let(ClientSecret::fromString)
         val sessionPaths = sessionData.getSessionPaths()
-        val isMessageSearchAvailable = featureFlagService.isFeatureEnabled(FeatureFlags.MessageSearch)
+        // Legacy sessions without a secret would persist decrypted messages in a plaintext index.
+        val isMessageSearchAvailable = clientSecret != null && featureFlagService.isFeatureEnabled(FeatureFlags.MessageSearch)
         val indexDirectory = File(sessionPaths.fileDirectory, SEARCH_INDEX_DIRECTORY)
 
         if (!isMessageSearchAvailable && indexDirectory.exists()) {
@@ -191,12 +192,10 @@ class RustMatrixClientFactory(
             .enableShareHistoryOnInvite(true)
             .threadsEnabled(settings.threadedUnreadCounts /*featureFlagService.isFeatureEnabled(FeatureFlags.Threads)*/, threadSubscriptions = false)
             .run {
-                if (isMessageSearchAvailable) {
-                    // The index is encrypted at rest with the same secret the SDK's SQLite stores
-                    // use, or left unencrypted for sessions without one, matching those stores.
+                if (isMessageSearchAvailable && clientSecret != null) {
                     withSearchIndexStore(
                         path = File(sessionPaths.fileDirectory, SEARCH_INDEX_DIRECTORY).absolutePath,
-                        key = clientSecret?.formattedAsString(),
+                        key = clientSecret.formattedAsString(),
                     )
                 } else {
                     this
