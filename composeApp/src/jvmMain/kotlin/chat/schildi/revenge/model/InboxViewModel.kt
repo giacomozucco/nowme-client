@@ -35,7 +35,9 @@ import chat.schildi.revenge.model.spaces.PSEUDO_SPACE_ID_NO_FILTER
 import chat.schildi.revenge.model.spaces.RevengeSpaceListDataSource
 import chat.schildi.revenge.model.spaces.SpaceAggregationDataSource
 import chat.schildi.revenge.model.spaces.SpaceListDataSource
+import chat.schildi.revenge.model.spaces.applyInboxFilter
 import chat.schildi.revenge.model.spaces.filterByVisible
+import chat.schildi.revenge.model.spaces.withoutArchived
 import chat.schildi.revenge.model.spaces.filterHierarchical
 import chat.schildi.revenge.model.spaces.findInHierarchy
 import chat.schildi.revenge.model.spaces.mergeSpaceHierarchy
@@ -293,7 +295,8 @@ class InboxViewModel(
         // Only filter by spaces if search term is empty
         if (searchTerm.isNullOrBlank()) {
             RoomListState(
-                rooms = selectedSpace?.applyFilter(rooms, seenRoomInvites) ?: rooms.toPersistentList(),
+                rooms = selectedSpace?.applyInboxFilter(rooms, seenRoomInvites)
+                    ?: rooms.withoutArchived().toPersistentList(),
                 searchTerm = null,
             )
         } else {

@@ -2,6 +2,7 @@ package chat.schildi.revenge.model.spaces
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.MeetingRoom
@@ -60,6 +61,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.nameless_space_fallback_title
+import shire.res.generated.resources.nowme_pseudo_space_archived
 import shire.res.generated.resources.pseudo_space_dms
 import shire.res.generated.resources.pseudo_space_favorites
 import shire.res.generated.resources.pseudo_space_groups
@@ -174,6 +176,7 @@ class SpaceListDataSource(
         NotificationsPseudoSpaceItem.ID,
         UnreadPseudoSpaceItem.ID,
         InvitePseudoSpaceItem.ID,
+        ArchivedPseudoSpaceItem.ID,
     )
 
     val pseudoSpaceIdSuggestions = accounts.map { accounts ->
@@ -272,6 +275,13 @@ class SpaceListDataSource(
             InvitePseudoSpaceItem(
                 StringResourceHolder(Res.string.pseudo_space_invites),
                 pseudoSpaceSettings.invites,
+            )
+        )
+        // NowMe: archived chats (m.lowpriority) live only here, not in the other views
+        pseudoSpaces.add(
+            ArchivedPseudoSpaceItem(
+                StringResourceHolder(Res.string.nowme_pseudo_space_archived),
+                enabled = true,
             )
         )
         pseudoSpaces.addAll(
@@ -671,6 +681,30 @@ class SpaceListDataSource(
             rooms.filter { it.summary.info.currentUserMembership == CurrentUserMembership.JOINED }.toImmutableList()
     }
 
+    /**
+     * NowMe: "Archived" view, the chats tagged `m.lowpriority`. They are left out of every other
+     * view and stay archived when new messages arrive, until restored from the context menu.
+     */
+    @Immutable
+    data class ArchivedPseudoSpaceItem(
+        override val name: StringResourceHolder,
+        override val enabled: Boolean,
+        override val unreadCounts: SpaceAggregationDataSource.SpaceUnreadCounts? = null,
+    ) : PseudoSpaceItem(
+        ID,
+        Icons.Default.Archive.spaceIcon(),
+    ) {
+        companion object {
+            const val ID = "archived"
+        }
+        override fun enrich(getUnreadCounts: (AbstractSpaceHierarchyItem) -> SpaceAggregationDataSource.SpaceUnreadCounts?) = copy(
+            unreadCounts = getUnreadCounts(this)
+        )
+        override fun canHide(spaceUnreadCounts: SpaceAggregationDataSource.SpaceUnreadCounts) = spaceUnreadCounts.isEmptySpace
+        override fun applyFilter(rooms: List<ScopedRoomSummary>, seenRoomInvites: Set<ScopedRoomKey>): ImmutableList<ScopedRoomSummary> =
+            rooms.filter { it.summary.info.isLowPriority }.toImmutableList()
+    }
+
     @Immutable
     data class SessionIdPseudoSpaceItem(
         val sessionId: SessionId,
@@ -841,4 +875,17 @@ fun List<SpaceOrphanCatcher>.flatten(): SpaceOrphanCatcher? {
         } ?: item
     }
     return catcher
+}
+
+/** NowMe: archived chats (m.lowpriority) only show up in the Archived view. */
+fun List<ScopedRoomSummary>.withoutArchived(): List<ScopedRoomSummary> = filterNot { it.summary.info.isLowPriority }
+
+/** NowMe: [SpaceListDataSource.AbstractSpaceHierarchyItem.applyFilter] with archived chats left out, except for the Archived view. */
+fun SpaceListDataSource.AbstractSpaceHierarchyItem.applyInboxFilter(
+    rooms: List<ScopedRoomSummary>,
+    seenRoomInvites: Set<ScopedRoomKey>,
+): ImmutableList<ScopedRoomSummary> = if (this is SpaceListDataSource.ArchivedPseudoSpaceItem) {
+    applyFilter(rooms, seenRoomInvites)
+} else {
+    applyFilter(rooms.withoutArchived(), seenRoomInvites)
 }
