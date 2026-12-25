@@ -110,100 +110,104 @@ fun InboxRow(
             entries = room.contextMenu(viewModel, focusId),
         ) { openContextMenu ->
             val forceOpenAtUnread = ScPrefs.FORCE_OPEN_AT_UNREAD.value()
-            Row(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Dimens.Inbox.avatar + Dimens.listPadding * 2)
-                    .keyFocusable(
-                        FocusRole.LIST_ITEM,
-                        focusId,
-                        actionProvider = buildNavigationActionProvider(
-                            initialTitle = {
-                                ConversationViewModel.windowTitle(
-                                    roomInfo = room.summary.info,
-                                    accountUserDisplayName = user?.displayName,
-                                    sessionId = room.sessionId,
+            // NowMe: swipe right marks as read, swipe left is the "Ask Naomi" placeholder (touch only)
+            InboxRowSwipeable(focusId, canMarkRead = !room.summary.isInvite()) { swipeModifier ->
+                Row(
+                    modifier = modifier
+                        .then(swipeModifier)
+                        .fillMaxWidth()
+                        .heightIn(min = Dimens.Inbox.avatar + Dimens.listPadding * 2)
+                        .keyFocusable(
+                            FocusRole.LIST_ITEM,
+                            focusId,
+                            actionProvider = buildNavigationActionProvider(
+                                initialTitle = {
+                                    ConversationViewModel.windowTitle(
+                                        roomInfo = room.summary.info,
+                                        accountUserDisplayName = user?.displayName,
+                                        sessionId = room.sessionId,
+                                    )
+                                },
+                                keyActions = inboxRowKeyboardActionProvider(viewModel, room.key, isInvite = room.summary.isInvite()),
+                                secondaryAction = openContextMenu,
+                                copyActions = plainTextCopyAction { room.summary.info.name },
+                            ) {
+                                viewModel.consumePendingShareIntoDraft(actionContext, room.sessionId, room.summary.roomId)
+                                onNavigate?.invoke()
+                                Destination.Conversation(
+                                    room.sessionId,
+                                    room.summary.roomId,
+                                    preferOpenAtUnread = if (!forceOpenAtUnread && room.summary.info.preferOpenAtBottom()) {
+                                        false
+                                    } else {
+                                        null
+                                    }
                                 )
                             },
-                            keyActions = inboxRowKeyboardActionProvider(viewModel, room.key, isInvite = room.summary.isInvite()),
-                            secondaryAction = openContextMenu,
-                            copyActions = plainTextCopyAction { room.summary.info.name },
-                        ) {
-                            viewModel.consumePendingShareIntoDraft(actionContext, room.sessionId, room.summary.roomId)
-                            onNavigate?.invoke()
-                            Destination.Conversation(
-                                room.sessionId,
-                                room.summary.roomId,
-                                preferOpenAtUnread = if (!forceOpenAtUnread && room.summary.info.preferOpenAtBottom()) {
-                                    false
-                                } else {
-                                    null
-                                }
-                            )
-                        },
-                    )
-                    .padding(
-                        horizontal = Dimens.windowPadding,
-                        vertical = Dimens.listPadding,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box {
-                    val bridgeProtocol = room.summary.info.bridgeState
-                        .firstOrNull { it.protocol?.avatarUrl != null }
-                        ?.protocol
-                    val allowAvatar = !room.summary.isInvite() || !ScPrefs.HIDE_INVITE_AVATARS.value()
-                    val avatarSource = if (allowAvatar) {
-                        room.summary.info.avatarUrl?.let(::MediaSource)
-                            ?: room.summary.info.heroes.singleOrNull()?.avatarUrl?.let(::MediaSource)
-                                    ?: room.summary.info.canonicalSpaceParent
-                                ?.takeIf { ScPrefs.CANONICAL_PARENT_SPACE_AVATAR_FALLBACK.value() }
-                                ?.let {
-                                    viewModel.spaceSummariesByKey.collectAsState().value
-                                        .deriveCanonicalSpaceAvatarRecursive(room.sessionId, it)
-                                        ?.let(::MediaSource)
-                                }
-                    } else {
-                        null
-                    }
-                    AvatarImage(
-                        source = avatarSource,
-                        size = Dimens.Inbox.avatar,
-                        displayName = room.summary.info.name ?: "",
-                        fallbackColorSource = bridgeProtocol?.avatarUrl?.let(::MediaSource),
-                    )
-                    user?.avatarUrl?.takeIf { needsAccountDisambiguation }?.let { userAvatar ->
-                        AvatarImage(
-                            source = MediaSource(userAvatar),
-                            size = Dimens.Inbox.accountAvatar,
-                            shape = Dimens.ownAccountAvatarShape,
-                            displayName = user.displayName ?: user.userId.value,
-                            modifier = Modifier.align(Alignment.BottomStart),
                         )
-                    }
-                    // NowMe: network marker on every row (Matrix or the bridged network)
-                    NetworkBadge(
-                        room.summary.info.bridgeState,
-                        modifier = Modifier.align(Alignment.BottomEnd),
-                    )
-                    if (iconsOnly) {
-                        ScUnreadCounter(
-                            room,
-                            modifier = Modifier.align(Alignment.TopEnd),
-                        )
-                    }
-                }
-                if (!iconsOnly) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = Dimens.Inbox.avatarItemPadding)
-                    ) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            ScNameAndTimestampRow(room.summary, drafts)
+                        .padding(
+                            horizontal = Dimens.windowPadding,
+                            vertical = Dimens.listPadding,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box {
+                        val bridgeProtocol = room.summary.info.bridgeState
+                            .firstOrNull { it.protocol?.avatarUrl != null }
+                            ?.protocol
+                        val allowAvatar = !room.summary.isInvite() || !ScPrefs.HIDE_INVITE_AVATARS.value()
+                        val avatarSource = if (allowAvatar) {
+                            room.summary.info.avatarUrl?.let(::MediaSource)
+                                ?: room.summary.info.heroes.singleOrNull()?.avatarUrl?.let(::MediaSource)
+                                        ?: room.summary.info.canonicalSpaceParent
+                                    ?.takeIf { ScPrefs.CANONICAL_PARENT_SPACE_AVATAR_FALLBACK.value() }
+                                    ?.let {
+                                        viewModel.spaceSummariesByKey.collectAsState().value
+                                            .deriveCanonicalSpaceAvatarRecursive(room.sessionId, it)
+                                            ?.let(::MediaSource)
+                                    }
+                        } else {
+                            null
                         }
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            ScLastMessageAndIndicatorRow(viewModel, room)
+                        AvatarImage(
+                            source = avatarSource,
+                            size = Dimens.Inbox.avatar,
+                            displayName = room.summary.info.name ?: "",
+                            fallbackColorSource = bridgeProtocol?.avatarUrl?.let(::MediaSource),
+                        )
+                        user?.avatarUrl?.takeIf { needsAccountDisambiguation }?.let { userAvatar ->
+                            AvatarImage(
+                                source = MediaSource(userAvatar),
+                                size = Dimens.Inbox.accountAvatar,
+                                shape = Dimens.ownAccountAvatarShape,
+                                displayName = user.displayName ?: user.userId.value,
+                                modifier = Modifier.align(Alignment.BottomStart),
+                            )
+                        }
+                        // NowMe: network marker on every row (Matrix or the bridged network)
+                        NetworkBadge(
+                            room.summary.info.bridgeState,
+                            modifier = Modifier.align(Alignment.BottomEnd),
+                        )
+                        if (iconsOnly) {
+                            ScUnreadCounter(
+                                room,
+                                modifier = Modifier.align(Alignment.TopEnd),
+                            )
+                        }
+                    }
+                    if (!iconsOnly) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = Dimens.Inbox.avatarItemPadding)
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                ScNameAndTimestampRow(room.summary, drafts)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                ScLastMessageAndIndicatorRow(viewModel, room)
+                            }
                         }
                     }
                 }

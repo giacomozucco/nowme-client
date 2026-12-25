@@ -871,6 +871,7 @@
     <string name="nowme_search_messages_none">No messages found</string>
     <string name="nowme_pseudo_space_archived">Archived</string>
     <string name="nowme_action_archived_toggle">Archived</string>
+    <string name="nowme_action_ask_naomi">Ask Naomi (coming soon)</string>
     <string name="nowme_audio_play">Play</string>
     <string name="nowme_audio_pause">Pause</string>
     <string name="nowme_search_messages_unavailable">Message search is not available yet</string>
