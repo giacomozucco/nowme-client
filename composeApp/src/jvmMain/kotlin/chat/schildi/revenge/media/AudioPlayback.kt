@@ -161,6 +161,17 @@ object AudioPlayback {
         scope.launch { stopInternal() }
     }
 
+    /**
+     * NowMe: stop playback if it belongs to [roomId] of [sessionId]. Called when that room screen
+     * is left or disposed, so audio never keeps going in the background of another screen.
+     */
+    fun stopForRoom(sessionId: SessionId, roomId: RoomId) {
+        scope.launch {
+            val target = current ?: return@launch
+            if (target.sessionId == sessionId && target.roomId == roomId) stopInternal()
+        }
+    }
+
     private fun stopInternal() {
         loadJob?.cancel()
         tickJob?.cancel()
