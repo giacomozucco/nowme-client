@@ -253,6 +253,12 @@ private fun InboxMessageHitRow(
                 size = Dimens.Inbox.avatar,
                 displayName = roomName,
             )
+            room?.let {
+                NetworkBadge(
+                    it.summary.info.bridgeState,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
+            }
         }
         Column(
             Modifier.fillMaxWidth().padding(start = Dimens.Inbox.avatarItemPadding),

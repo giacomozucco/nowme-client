@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
@@ -182,17 +181,11 @@ fun InboxRow(
                             modifier = Modifier.align(Alignment.BottomStart),
                         )
                     }
-                    bridgeProtocol?.let { protocol ->
-                        protocol.avatarUrl?.let { bridgeAvatar ->
-                            AvatarImage(
-                                source = MediaSource(bridgeAvatar),
-                                size = Dimens.Inbox.accountAvatar,
-                                shape = CircleShape,
-                                displayName = protocol.displayName ?: protocol.id ?: "",
-                                modifier = Modifier.align(Alignment.BottomEnd),
-                            )
-                        }
-                    }
+                    // NowMe: network marker on every row (Matrix or the bridged network)
+                    NetworkBadge(
+                        room.summary.info.bridgeState,
+                        modifier = Modifier.align(Alignment.BottomEnd),
+                    )
                     if (iconsOnly) {
                         ScUnreadCounter(
                             room,
