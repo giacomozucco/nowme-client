@@ -1,0 +1,8 @@
+<resources>
+    <string name="update_check">Cerca aggiornamenti</string>
+    <string name="update_current">Sei aggiornato</string>
+    <string name="update_install">Aggiorna</string>
+    <string name="update_hash">SHA-256 mancante o errato. Installazione bloccata.</string>
+    <string name="update_permission">Consenti l’installazione da questa fonte per continuare.</string>
+    <string name="update_error">Aggiornamento non riuscito. Riprova.</string>
+</resources>

@@ -160,6 +160,7 @@ fun AboutScreen(
                                     ),
                                     verticalArrangement = Dimens.verticalArrangement,
                                 ) {
+                                    UpdateButton()
                                     AppLinks.forEach { item ->
                                         AppLinkItem(
                                             item,
@@ -464,3 +465,6 @@ private fun LazyListScope.buildInfoItem(
         }
     }
 }
+
+@Composable
+internal expect fun UpdateButton()
