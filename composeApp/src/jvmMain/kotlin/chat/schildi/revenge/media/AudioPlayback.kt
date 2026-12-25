@@ -13,6 +13,7 @@ import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.timeline.item.event.AudioMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -96,11 +97,17 @@ data class AudioPlaybackState(
 object AudioPlayback {
     private val log = Logger.withTag("AudioPlayback")
     private val dispatcher = Dispatchers.IO.limitedParallelism(1)
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    // A player call that throws (device gone, player in an invalid state) must never crash the app
+    private val scope = CoroutineScope(
+        SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, t ->
+            log.w("Audio playback error: ${t::class.simpleName}")
+            current?.let { fail(it) }
+        }
+    )
 
     private val player: PlatformAudioPlayer? by lazy {
         runCatching { createPlatformAudioPlayer() }
-            .onFailure { log.w("No in-app audio player", it) }
+            .onFailure { log.w("No in-app audio player: ${it::class.simpleName}") }
             .getOrNull()
     }
 
@@ -182,7 +189,7 @@ object AudioPlayback {
                 mimeType = target.mimeType,
                 filename = target.filename,
             ).getOrElse {
-                log.w("Audio download failed", it)
+                log.w("Audio download failed: ${it::class.simpleName}")
                 fail(target)
                 return@launch
             }
@@ -196,12 +203,12 @@ object AudioPlayback {
                     positionMs = startMs,
                     onCompletion = { scope.launch { onCompleted(target) } },
                     onError = { error ->
-                        log.w("Audio playback failed", error)
+                        log.w("Audio playback failed: ${error::class.simpleName}")
                         scope.launch { fail(target) }
                     },
                 )
             } catch (t: Throwable) {
-                log.w("Audio playback failed", t)
+                log.w("Audio playback failed: ${t::class.simpleName}")
                 fail(target)
                 return@launch
             }
@@ -227,7 +234,7 @@ object AudioPlayback {
     private fun fail(target: AudioPlaybackTarget) {
         if (current != target) return
         tickJob?.cancel()
-        player?.stop()
+        runCatching { player?.stop() }
         current = null
         _state.value = AudioPlaybackState(
             key = target.key,

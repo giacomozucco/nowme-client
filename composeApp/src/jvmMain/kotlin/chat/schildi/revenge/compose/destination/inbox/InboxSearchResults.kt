@@ -162,7 +162,9 @@ fun LazyListScope.inboxMessageResultItems(
             }
         }
     }
-    if (state.hits.isEmpty()) {
+    // Only rooms of the accounts currently shown in the inbox (hidden accounts stay hidden)
+    val hits = state.hits.filter { hit -> roomsByRoomId[hit.roomId]?.any { it.sessionId == hit.sessionId } == true }
+    if (hits.isEmpty()) {
         item(key = "nowme_messages_empty") {
             Text(
                 stringResource(
@@ -180,7 +182,7 @@ fun LazyListScope.inboxMessageResultItems(
         return
     }
     val queryWords = InboxSearchText.words(query)
-    items(state.hits, key = { "nowme_hit_${it.sessionId.value}_${it.roomId.value}_${it.eventId.value}" }) { hit ->
+    items(hits, key = { "nowme_hit_${it.sessionId.value}_${it.roomId.value}_${it.eventId.value}" }) { hit ->
         val room = roomsByRoomId[hit.roomId]?.let { rooms ->
             rooms.firstOrNull { it.sessionId == hit.sessionId } ?: rooms.firstOrNull()
         }

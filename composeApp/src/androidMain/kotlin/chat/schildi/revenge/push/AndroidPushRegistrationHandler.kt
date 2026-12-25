@@ -318,7 +318,7 @@ object AndroidPushRegistrationHandler {
     /**
      * The discovery client follows no redirects on its own, but servers commonly redirect the
      * bare domain (e.g. giacomozucco.com to www.giacomozucco.com). Follow a few redirects by
-     * hand, https only; the announced gateway is still checked by [validGatewayUrl].
+     * hand, https only and never to a private/LAN host; the announced gateway is still checked by [validGatewayUrl].
      */
     private fun fetchWellKnown(url: HttpUrl, redirectsLeft: Int): String? {
         val request = Request.Builder().url(url).get().build()
@@ -326,7 +326,7 @@ object AndroidPushRegistrationHandler {
             when {
                 response.isRedirect -> {
                     val next = response.header("Location")?.let(url::resolve)
-                    if (redirectsLeft <= 0 || next == null || !next.isHttps) null
+                    if (redirectsLeft <= 0 || next == null || !next.isHttps || isPrivateHost(next.host)) null
                     else fetchWellKnown(next, redirectsLeft - 1)
                 }
                 response.isSuccessful -> readLimitedBody(response)

@@ -46,8 +46,9 @@ val RevengeOkHttpClient = OkHttpClient.Builder().apply {
 
 /**
  * NowMe: client for push gateway discovery (`.well-known`, UnifiedPush gateway probe).
- * Derived from [RevengeOkHttpClient] without changing its global behaviour: no redirects
- * (no https→http downgrade or jump to another host) and a short overall call timeout.
+ * Derived from [RevengeOkHttpClient] without changing its global behaviour: no automatic
+ * redirects (the .well-known lookup follows a few by hand, https only, no private hosts) and a
+ * short call timeout.
  */
 val RevengeDiscoveryOkHttpClient: OkHttpClient = RevengeOkHttpClient.newBuilder()
     .followRedirects(false)

@@ -88,7 +88,7 @@ fun NetworkBadge(
     size: Dp = Dimens.Inbox.accountAvatar,
 ) {
     val network = ChatNetworks.of(bridgeState)
-    WithTooltip(network.displayName, modifier) {
+    WithTooltip(network.displayName, modifier, hoverOnly = true) {
         val badgeModifier = Modifier
             .size(size)
             .border(1.dp, MaterialTheme.colorScheme.surface, CircleShape)

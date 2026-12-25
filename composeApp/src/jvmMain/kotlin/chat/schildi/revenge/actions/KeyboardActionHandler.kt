@@ -38,6 +38,7 @@ import chat.schildi.revenge.DestinationStateHolder
 import chat.schildi.revenge.UiState
 import chat.schildi.revenge.compose.focus.FocusParent
 import chat.schildi.revenge.compose.search.GlobalSearchProvider
+import chat.schildi.revenge.model.conversation.ConversationViewModel
 import chat.schildi.revenge.compose.search.SearchProvider
 import chat.schildi.revenge.Destination
 import chat.schildi.revenge.DestinationState
@@ -2083,16 +2084,24 @@ class KeyboardActionHandler(
         ): ActionResult {
             return when (action) {
                 Action.Global.Search -> {
-                    // NowMe: when the inbox search field is on screen, Ctrl+K always goes there
-                    // (chats and messages on every account), even from a conversation pane.
+                    // NowMe: when the inbox search field is on screen, Ctrl+K goes there (chats and
+                    // messages on every account), also from a conversation pane. Other screens with
+                    // their own search (settings, member lists, ...) keep it while they have focus.
+                    val focusedSearchProvider = currentFocused()?.actions?.searchProvider
                     val globalSearchProvider = focusableTargets.values.firstNotNullOfOrNull {
                         it.actions?.searchProvider as? GlobalSearchProvider
+                    }?.takeIf {
+                        focusedSearchProvider == null || focusedSearchProvider is GlobalSearchProvider ||
+                            focusedSearchProvider is ConversationViewModel
                     }
                     if (globalSearchProvider != null) {
                         if (mode.value.asSearchMode()?.searchProvider != globalSearchProvider ||
                             mode.value !is KeyboardActionMode.Search
                         ) {
-                            handleSearchUpdate(null, globalSearchProvider, null, navigating = false) {}
+                            // Start empty (never carry over another screen's query) and tell the inbox
+                            handleSearchUpdate("", globalSearchProvider, null, navigating = false) {
+                                it.searchProvider.onSearchEnter(it.query)
+                            }
                         }
                         focusSearchBarOf(globalSearchProvider).orActionInapplicable()
                     } else if (mode.value is KeyboardActionMode.Search) {

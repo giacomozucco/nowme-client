@@ -76,6 +76,7 @@ private class FfmpegAudioPlayer(
         val process = ProcessBuilder(
             ffmpeg.absolutePath,
             "-nostdin", "-hide_banner", "-loglevel", "error",
+            *SAFE_INPUT_OPTIONS,
             "-ss", String.format(Locale.ROOT, "%.3f", positionMs / 1000.0),
             "-i", file.absolutePath,
             "-vn", "-f", "s16le", "-acodec", "pcm_s16le",
@@ -192,18 +193,25 @@ private class FfmpegAudioPlayer(
             val process = ProcessBuilder(
                 probe.absolutePath,
                 "-v", "error",
+                *SAFE_INPUT_OPTIONS,
                 "-show_entries", "format=duration",
                 "-of", "default=noprint_wrappers=1:nokey=1",
                 file.absolutePath,
             ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+            // Read on a helper thread so a stuck ffprobe cannot block the audio thread
+            var output = ""
+            val reader = Thread({
+                output = runCatching { process.inputStream.bufferedReader().use { it.readText() }.trim() }
+                    .getOrDefault("")
+            }, "nowme-ffprobe").apply { isDaemon = true; start() }
             if (!process.waitFor(5, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
                 return null
             }
+            reader.join(1000)
             output.toDoubleOrNull()?.let { (it * 1000).toLong() }?.takeIf { it > 0 }
         } catch (t: Throwable) {
-            log.w("ffprobe failed", t)
+            log.w("ffprobe failed: ${t::class.simpleName}")
             null
         }
     }
@@ -214,3 +222,12 @@ private class FfmpegAudioPlayer(
         private const val BUFFER_BYTES = 16 * 1024
     }
 }
+
+/**
+ * Attachments come from other people: read only the local file (no network or other protocols a
+ * playlist or concat file could point to) and only plain audio containers.
+ */
+private val SAFE_INPUT_OPTIONS = arrayOf(
+    "-protocol_whitelist", "file",
+    "-format_whitelist", "ogg,matroska,webm,mp3,mov,mp4,m4a,3gp,3g2,mj2,wav,flac,aac,amr",
+)

@@ -191,7 +191,7 @@ fun InboxScreen(
                 }
 
                 // Observe which rooms are visible in the list so subscribe to room list updates
-                LaunchedEffect(listState, rooms, accountsSorted) {
+                LaunchedEffect(listState, rooms, accountsSorted, recentSearches.size) {
                     snapshotFlow {
                         // Adjust for header account selector and recent searches offset
                         val roomsOffset = (if (!accountsSorted.isNullOrEmpty()) 1 else 0) +
@@ -204,23 +204,10 @@ fun InboxScreen(
                             viewModel.onVisibleRoomsChanged(visibleRooms)
                         }
                 }
+                // NowMe: horizontal swipes on the list belong to the row actions (InboxRowSwipeable);
+                // spaces stay reachable from the space bar.
                 Box(
-                    Modifier
-                        .fillMaxSize()
-                        .spaceSwipe(
-                            swipeState = spaceSwipeState,
-                            selectionState = spaceSelectionState,
-                        ) { space ->
-                            viewModel.setSpaceSelection(
-                                if (spaceSelection.isEmpty()) {
-                                    listOf(space?.selectionId ?: PSEUDO_SPACE_ID_NO_FILTER)
-                                } else {
-                                    val parentId = spaceSelection.getOrNull(spaceSelection.size - 2)
-                                    spaceSelection.take(spaceSelection.size - 1) +
-                                            (space?.selectionId?.takeIf { it != parentId } ?: PSEUDO_SPACE_ID_NO_FILTER)
-                                }
-                            )
-                        },
+                    Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (rooms.isNullOrEmpty() && !showMessageResults && recentSearches.isEmpty()) {

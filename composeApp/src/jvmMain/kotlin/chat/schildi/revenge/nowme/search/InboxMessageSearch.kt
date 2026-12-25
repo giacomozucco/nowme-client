@@ -29,6 +29,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -100,14 +101,18 @@ class InboxMessageSearch(
     private var searchJob: Job? = null
 
     init {
-        scope.launch {
+        // Creating and closing the SDK search services does index I/O: keep it off the main thread
+        scope.launch(Dispatchers.IO) {
             combine(
                 query.debounce { if (it.isBlank()) 0L else DEBOUNCE_MS },
                 sessions,
             ) { q, s -> q.trim() to s }
                 .distinctUntilChanged()
                 .collect { (q, s) ->
-                    searchJob?.cancel()
+                    // The SDK service runs one query at a time: let a running one finish (its FFI
+                    // call cannot be interrupted) before the next, so results never come from an
+                    // older query.
+                    searchJob?.cancelAndJoin()
                     if (q.isEmpty()) {
                         releaseCursors()
                         activeQuery.value = null
@@ -153,12 +158,15 @@ class InboxMessageSearch(
             InboxMessageSearchState.Idle
         } else {
             val sessionCount = pagination.size
+            val merged = mergeHits(hits)
             InboxMessageSearchState(
                 query = activeQuery,
-                hits = mergeHits(hits),
+                hits = merged,
                 isLoading = pagination.any { it is MessageSearchPaginationState.Loading },
-                canLoadMore = pagination.any { it is MessageSearchPaginationState.Idle && !it.endReached },
-                isUnavailable = sessionCount > 0 && failed.size >= sessionCount,
+                canLoadMore = merged.isNotEmpty() &&
+                    pagination.any { it is MessageSearchPaginationState.Idle && !it.endReached },
+                // No account could open a search service, or every search failed
+                isUnavailable = sessionCount == 0 || failed.size >= sessionCount,
             )
         }
     }
