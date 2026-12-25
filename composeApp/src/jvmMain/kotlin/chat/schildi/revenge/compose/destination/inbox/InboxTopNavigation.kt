@@ -20,12 +20,13 @@ import shire.res.generated.resources.hint_settings
 fun InboxTopNavigation(
     title: String?,
     preferredSessionId: SessionId? = null,
+    showCreate: Boolean = true,
 ) {
     TopNavigation {
         val destinationState = LocalDestinationState.current
         TopNavigationSearchOrTitle(title ?: stringResource(Res.string.app_title_short))
         if (destinationState != null) {
-            TopNavigationIcon(
+            if (showCreate) TopNavigationIcon(
                 Icons.Default.Add,
                 stringResource(Res.string.create_room)
             ) {

@@ -5,6 +5,8 @@ import chat.schildi.resources.AvailableLocales
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.runBlocking
+import shire.res.generated.resources.pref_reverse_inbox
+import shire.res.generated.resources.pref_reverse_inbox_summary
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_edit
 import shire.res.generated.resources.action_mark_as_read
@@ -393,6 +395,7 @@ object ScPrefs {
         PUBLIC,
         ALWAYS,
     }
+    val REVERSE_INBOX = ScBoolPref("REVERSE_INBOX", false, Res.string.pref_reverse_inbox, Res.string.pref_reverse_inbox_summary)
     val HIDE_INVITE_AVATARS = ScBoolPref("HIDE_INVITE_AVATARS", false, Res.string.pref_hide_invite_avatars_title, Res.string.pref_hide_invite_avatars_summary)
     val HIDE_MEDIA = ScStringListPref(
         "HIDE_MEDIA",
@@ -655,6 +658,7 @@ object ScPrefs {
                 )),
             )),
             ScPrefCategory("MODERATION_SAFETY", Res.string.pref_category_moderation_safety, null, listOf(
+                REVERSE_INBOX,
                 HIDE_INVITE_AVATARS,
                 HIDE_MEDIA,
             )),

@@ -1,3 +1,6 @@
 <resources>
     <string name="inbox_draft_preview">Bozza: %1$s</string>
+    <string name="pref_reverse_inbox">Elenco invertito (sperimentale)</string>
+    <string name="pref_reverse_inbox_summary">Mostra le chat recenti in basso</string>
+    <string name="inbox_new_activity">Nuove attività ↓</string>
 </resources>

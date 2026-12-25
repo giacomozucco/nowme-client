@@ -1,5 +1,14 @@
 package chat.schildi.revenge.compose.destination.inbox
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Button
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import chat.schildi.revenge.LocalDestinationState
+import kotlinx.coroutines.launch
+import shire.res.generated.resources.create_room
+import shire.res.generated.resources.inbox_new_activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -124,7 +133,9 @@ fun InboxScreen(
         null
     }
 
+    val reverse = ScPrefs.REVERSE_INBOX.value() && searchQuery.isNullOrBlank()
     val listState = rememberLazyListStateKeyed(
+        reverse,
         destination,
         searchQuery,
         selectedSpace?.selectionId,
@@ -145,6 +156,7 @@ fun InboxScreen(
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 InboxTopNavigation(
                     viewModel.windowTitle.collectAsState().value.render(),
+                    showCreate = !reverse,
                     preferredSessionId = accountsSorted?.singleOrNull { it.isCurrentlyVisible }?.sessionId,
                 )
                 val roomsState = viewModel.filteredRooms.collectAsState().value
@@ -184,7 +196,7 @@ fun InboxScreen(
                 LaunchedEffect(listState, rooms, accountsSorted) {
                     snapshotFlow {
                         // Adjust for header account selector offset
-                        val roomsOffset = if (!accountsSorted.isNullOrEmpty()) 1 else 0
+                        val roomsOffset = if (!reverse && !accountsSorted.isNullOrEmpty()) 1 else 0
                         listState.layoutInfo.visibleItemsInfo.map { it.index - roomsOffset }
                     }
                         .debounce(200)
@@ -193,9 +205,35 @@ fun InboxScreen(
                             viewModel.onVisibleRoomsChanged(visibleRooms)
                         }
                 }
+                var pending by remember(listState) { mutableStateOf(false) }
+                if (reverse && !rooms.isNullOrEmpty()) {
+                    if (!accountsSorted.isNullOrEmpty()) {
+                        AccountSelectorRow(
+                            viewModel = viewModel,
+                            accounts = accountsSorted,
+                            unreadCounts = accountUnreadCounts,
+                            modifier = Modifier.padding(vertical = Dimens.listPadding),
+                        )
+                    }
+                    val activity = remember(rooms) { rooms.associate { it.key to it.activityTime } }
+                    var previous by remember(listState) { mutableStateOf(activity) }
+                    val atBottom = !listState.canScrollBackward
+                    LaunchedEffect(listState, activity, atBottom) {
+                        if (atBottom) pending = false
+                        if (activity != previous) {
+                            val updated = activity.any { (key, time) ->
+                                time != null && time > (previous[key] ?: 0L)
+                            }
+                            previous = activity
+                            if (updated && atBottom) listState.scrollToItem(0)
+                            else if (updated) pending = true
+                        }
+                    }
+                }
                 Box(
                     Modifier
-                        .fillMaxSize()
+                        .weight(1f)
+                        .fillMaxWidth()
                         .spaceSwipe(
                             swipeState = spaceSwipeState,
                             selectionState = spaceSelectionState,
@@ -270,11 +308,12 @@ fun InboxScreen(
                         LazyColumn(
                             modifier = contentModifier.fillMaxSize(),
                             state = listState,
+                            reverseLayout = reverse,
                             contentPadding = WindowInsets.navigationBars
                                 .only(WindowInsetsSides.Bottom)
                                 .asPaddingValues() + extraContentPadding
                         ) {
-                            if (!accountsSorted.isNullOrEmpty()) {
+                            if (!reverse && !accountsSorted.isNullOrEmpty()) {
                                 item {
                                     AccountSelectorRow(
                                         viewModel = viewModel,
@@ -338,6 +377,24 @@ fun InboxScreen(
                         swipeState = spaceSwipeState,
                         selectionState = spaceSelectionState,
                     )
+                }
+                if (reverse) {
+                    val scope = rememberCoroutineScope()
+                    val navigation = LocalDestinationState.current
+                    Row(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
+                        if (pending && !rooms.isNullOrEmpty()) {
+                            Button(onClick = { scope.launch { listState.animateScrollToItem(0) } }) {
+                                Text(stringResource(Res.string.inbox_new_activity))
+                            }
+                        }
+                        if (navigation != null) {
+                            Button(onClick = {
+                                navigation.navigate(Destination.CreateRoom(accountsSorted?.singleOrNull { it.isCurrentlyVisible }?.sessionId))
+                            }) {
+                                Text(stringResource(Res.string.create_room))
+                            }
+                        }
+                    }
                 }
             }
         }
