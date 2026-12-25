@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.conversation.event.message
 
+import shire.res.generated.resources.action_retry
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -183,7 +184,7 @@ fun ColumnScope.ImageMessageContent(
             contentScale = ContentScale.Fit,
             modifier = Modifier.clip(shape),
         ) {
-            when (painter.state.collectAsState().value) {
+            when (val state = painter.state.collectAsState().value) {
                 is AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent(
                     modifier = Modifier.boundedMediaSize(
                         minWidth,
@@ -196,7 +197,11 @@ fun ColumnScope.ImageMessageContent(
                 AsyncImagePainter.State.Empty,
                 is AsyncImagePainter.State.Loading,
                 is AsyncImagePainter.State.Error -> {
-                    BlurHashPlaceholder(
+                    if (allowShowMedia && state is AsyncImagePainter.State.Error) {
+                        androidx.compose.material3.Button(onClick = { painter.restart() }) {
+                            androidx.compose.material3.Text(stringResource(Res.string.action_retry))
+                        }
+                    } else BlurHashPlaceholder(
                         blurHash = blurhash,
                         width = width,
                         height = height,

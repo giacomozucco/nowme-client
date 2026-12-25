@@ -44,10 +44,24 @@ internal class RevengeCoilMediaFetcher(
             Timber.e("MediaData source is null")
             return null
         }
-        return when (val kind = mediaData.kind) {
+        val endpoint = if (mediaData.kind is MediaRequestData.Kind.Thumbnail) "thumbnail" else "download"
+        val start = System.nanoTime()
+        try {
+            return when (val kind = mediaData.kind) {
             is MediaRequestData.Kind.Content -> fetchFile(mediaSource, buildFileForContentCache(mediaSource.safeUrl))
             is MediaRequestData.Kind.Thumbnail -> fetchThumbnail(mediaSource, kind)
             is MediaRequestData.Kind.File -> fetchFile(mediaSource, kind)
+            }
+        } catch (e: Exception) {
+            val reason = generateSequence<Throwable>(e) { it.cause }.take(5).joinToString { cause ->
+                val status = Regex("\\b[45][0-9]{2}\\b").find(cause.message.orEmpty())?.value
+                val decrypt = cause.message?.contains("decrypt", ignoreCase = true) == true
+                "${cause.javaClass.simpleName} http=$status decrypt=$decrypt"
+            }
+            Timber.d("Media $endpoint failed $reason")
+            throw e
+        } finally {
+            Timber.d("Media $endpoint ms=${(System.nanoTime() - start) / 1_000_000}")
         }
     }
 
@@ -61,6 +75,7 @@ internal class RevengeCoilMediaFetcher(
     private suspend fun fetchFile(mediaSource: MediaSource, kind: MediaRequestData.Kind.File): FetchResult? {
         val expectFile = File(mediaLoader.baseCacheDirectory, kind.fileName)
         if (expectFile.exists() && expectFile.isFile && expectFile.length() > 0) {
+            Timber.d("Media disk hit bytes=${expectFile.length()}")
             return SourceFetchResult(
                 source = ImageSource(
                     file = expectFile.toOkioPath(),
@@ -77,6 +92,7 @@ internal class RevengeCoilMediaFetcher(
                 mediaFile.use {
                     it.persist(expectFile.path)
                 }
+                Timber.d("Media download miss bytes=${expectFile.length()}")
                 SourceFetchResult(
                     source = ImageSource(
                         file = expectFile.toOkioPath(),
@@ -87,10 +103,7 @@ internal class RevengeCoilMediaFetcher(
                     dataSource = DataSource.NETWORK,
                 )
             }
-            .onFailure {
-                Timber.w("Failed to fetch file: $it")
-            }
-            .getOrNull()
+            .getOrThrow()
     }
 
     private suspend fun fetchThumbnail(mediaSource: MediaSource, kind: MediaRequestData.Kind.Thumbnail): FetchResult? {
@@ -99,10 +112,9 @@ internal class RevengeCoilMediaFetcher(
             width = kind.width,
             height = kind.height,
         ).map { byteArray ->
+            Timber.d("Media thumbnail bytes=${byteArray.size} sdkCache=unknown")
             byteArray.asSourceResult()
-        }.onFailure {
-            Timber.w("Failed to fetch thumbnail: $it")
-        }.getOrNull()
+        }.getOrThrow()
     }
 
     private fun ByteArray.asSourceResult(): SourceFetchResult {
