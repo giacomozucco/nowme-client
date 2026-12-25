@@ -12,7 +12,7 @@ import chat.schildi.revenge.UiState
 import chat.schildi.revenge.flatMerge
 import chat.schildi.revenge.flatMergeCombinedWith
 import chat.schildi.revenge.model.conversation.messageMetadata
-import chat.schildi.revenge.util.mergeLists
+import kotlinx.coroutines.flow.combine
 import co.touchlab.kermit.Logger
 import dev.zacsweers.metro.Inject
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -140,16 +140,20 @@ class RoomListDataSource(
             }
         },
         merge = { it, settings ->
-            mergeLists(
-                // In theory the SDK should have already sorted them for us... but it's somewhat bad at it sometimes?
-                *it.map { it.sortedWith(settings.sortOrder.toComparator { it.summary }) }.toTypedArray(),
-                key = { it },
-                comparator = settings.sortOrder.toComparator { it.summary },
-            )
+            it.flatMap { rooms -> rooms } to settings.sortOrder
         },
-        onEmpty = { emptyList() },
+        onEmpty = { emptyList<ScopedRoomSummary>() to it.sortOrder },
         other = sdkSettings,
-    )
+    ).combine(DraftRepo.inboxDrafts) { (rooms, order), drafts ->
+        rooms.map { room ->
+            val draft = drafts[room.key] ?: return@map room
+            room.copy(
+                draftPreview = draft.text.trim().take(160).ifEmpty { "📎" },
+                activityTime = maxOf(room.summary.latestEventTimestamp ?: 0L, draft.updatedAt),
+            )
+        }.sortedWith(order.toComparator<ScopedRoomSummary>({ it.activityTime }) { it.summary }
+            .thenBy { it.sessionId.value }.thenBy { it.summary.roomId.value })
+    }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
         .shareIn(

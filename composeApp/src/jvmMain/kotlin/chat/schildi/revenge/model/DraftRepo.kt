@@ -203,7 +203,19 @@ data class DraftAuxState(
     val stateKey: String? = null, // Only for DraftType.CUSTOM_STATE_EVENT
 )
 
+class DraftEdits internal constructor(initial: PersistedDraft? = null) {
+    private var previous = initial
+
+    @Synchronized
+    internal fun timestamp(record: PersistedDraft): PersistedDraft {
+        val old = previous
+        if (old != null && old.copy(updatedAt = 0) == record) return old
+        return record.copy(updatedAt = System.currentTimeMillis()).also { previous = it }
+    }
+}
+
 data class DraftStateWrapper(
+    val edits: DraftEdits = DraftEdits(),
     val textFieldState: MatrixMarkdownTextFieldState = MatrixMarkdownTextFieldState(),
     val auxState: DraftAuxState = DraftAuxState(),
 ) {
@@ -386,6 +398,15 @@ object DraftRepo {
             if (draft.auxState.inReplyTo !== expected) return@update current
             val updated = draft.copy(auxState = draft.auxState.copy(inReplyTo = preview))
             current.copy(drafts = (current.drafts + (draftKey to updated)).toPersistentMap())
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal val inboxDrafts = drafts.flatMapLatest { current ->
+        snapshotFlow {
+            current.mapNotNull { (key, draft) ->
+                PersistedDraft.from(key, draft)?.let { ScopedRoomKey(key.sessionId, key.roomId) to it }
+            }.groupBy({ it.first }, { it.second }).mapValues { entry -> entry.value.maxBy { it.updatedAt } }
         }
     }
 

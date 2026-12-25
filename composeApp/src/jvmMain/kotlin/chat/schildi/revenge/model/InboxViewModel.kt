@@ -87,6 +87,8 @@ data class ScopedRoomSummary(
     val sessionId: SessionId,
     val summary: RoomSummary,
     val latestEventMessageMetadata: MessageMetadata?,
+    val draftPreview: String? = null,
+    val activityTime: Long? = summary.latestEventTimestamp,
 ) {
     val key = ScopedRoomKey(sessionId, summary.roomId)
 }
@@ -299,8 +301,8 @@ class InboxViewModel(
                         it.summary.info.privateRoomName?.lowercase()?.indexOf(lowercaseSearch)?.takeIf { it >= 0 } ?: Integer.MAX_VALUE,
                     )
                 },
-                { it.summary.latestEventTimestamp == null },
-                { it.summary.latestEventTimestamp?.let { -it } },
+                { it.activityTime == null },
+                { it.activityTime?.let { -it } },
                 { sessionIdOrder[it.sessionId.value] ?: Int.MAX_VALUE },
             ))
             RoomListState(

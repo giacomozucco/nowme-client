@@ -1,7 +1,7 @@
 package io.element.android.libraries.matrix.api.roomlist
 
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
-import kotlin.math.sign
+
 
 data class ScSdkInboxSettings(
     val sortOrder: ScSdkRoomSortOrder = ScSdkRoomSortOrder(),
@@ -16,7 +16,7 @@ data class ScSdkRoomSortOrder(
     val withSilentUnread: Boolean = false,
     val withInaccurateSilentUnread: Boolean = false,
 ) {
-    fun <T>toComparator(map: (T) -> RoomSummary) = Comparator<T> { ua, ub ->
+    fun <T>toComparator(timestamp: ((T) -> Long?)? = null, map: (T) -> RoomSummary) = Comparator<T> { ua, ub ->
         val a = map(ua)
         val b = map(ub)
         if (pinInvites) {
@@ -39,8 +39,7 @@ data class ScSdkRoomSortOrder(
                 }
             }
         }
-        selectFor(a, b) { it.latestEventTimestamp != null }?.let { return@Comparator it }
-        ((b.latestEventTimestamp ?: 0L) - (a.latestEventTimestamp ?: 0L)).sign
+        compareValues(timestamp?.invoke(ub) ?: b.latestEventTimestamp, timestamp?.invoke(ua) ?: a.latestEventTimestamp)
     }
 }
 

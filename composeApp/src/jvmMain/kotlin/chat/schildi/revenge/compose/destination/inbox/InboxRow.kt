@@ -82,6 +82,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.getDisplayNam
 import io.element.android.libraries.matrix.api.user.MatrixUser
 import kotlinx.collections.immutable.ImmutableList
 import org.jetbrains.compose.resources.stringResource
+import shire.res.generated.resources.inbox_draft_preview
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_join
 import shire.res.generated.resources.membership_change_invited
@@ -330,7 +331,9 @@ private fun RowScope.ScLastMessageAndIndicatorRow(
 ) {
     val room = scopedRoom.summary
     // Last Message
-    val messagePreview = if (room.isInvite()) {
+    val messagePreview = if (scopedRoom.draftPreview != null) {
+        AnnotatedString(stringResource(Res.string.inbox_draft_preview, scopedRoom.draftPreview))
+    } else if (room.isInvite()) {
         room.info.inviter?.let { inviter ->
             val displayName = inviter.displayName
             if (displayName != null && room.info.name != displayName) {
