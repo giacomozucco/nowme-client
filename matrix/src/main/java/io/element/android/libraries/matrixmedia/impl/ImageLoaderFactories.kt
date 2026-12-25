@@ -11,6 +11,10 @@ package io.element.android.libraries.matrixmedia.impl
 import android.content.Context
 //import android.os.Build
 import coil3.ImageLoader
+import coil3.memory.MemoryCache
+import coil3.disk.DiskCache
+import okio.Path.Companion.toOkioPath
+import java.io.File
 //import coil3.gif.AnimatedImageDecoder
 //import coil3.gif.GifDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -22,6 +26,15 @@ import io.element.android.libraries.di.annotations.ApplicationContext
 import io.element.android.libraries.matrix.api.media.MatrixMediaLoader
 import io.element.android.libraries.matrix.ui.media.animated.platformAnimatedImageDecoderFactory
 import okhttp3.OkHttpClient
+
+private val caches = mutableMapOf<File, DiskCache>()
+
+private fun sessionCache(root: File) = synchronized(caches) {
+    caches.getOrPut(root) {
+        DiskCache.Builder().directory(File(root, "coil").toOkioPath())
+            .maxSizeBytes(128L * 1024 * 1024).build()
+    }
+}
 
 interface ImageLoaderFactory {
     fun newImageLoader(): ImageLoader
@@ -43,6 +56,7 @@ class DefaultImageLoaderFactory(
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(context)
+            .memoryCache { MemoryCache.Builder().maxSizeBytes(48L * 1024 * 1024).build() }
             .components {
                 add(platformAnimatedImageDecoderFactory())
                 add(okHttpNetworkFetcherFactory)
@@ -52,6 +66,8 @@ class DefaultImageLoaderFactory(
 
     override fun newImageLoader(matrixMediaLoader: MatrixMediaLoader): ImageLoader {
         return ImageLoader.Builder(context)
+            .diskCache { sessionCache(matrixMediaLoader.baseCacheDirectory) }
+            .memoryCache { MemoryCache.Builder().maxSizeBytes(48L * 1024 * 1024).build() }
             .components {
                 add(platformAnimatedImageDecoderFactory())
                 add(okHttpNetworkFetcherFactory)

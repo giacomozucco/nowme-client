@@ -164,7 +164,7 @@ object MediaDownloadRepo {
                     source = mediaSource,
                     mimeType = mimeType,
                     filename = filename,
-                    useCache = false,
+                    useCache = mimeType == null || mimeType.startsWith("image/"),
                 )
                 result = if (downloadResult.isFailure) {
                     Result.failure(downloadResult.exceptionOrNull()!!)

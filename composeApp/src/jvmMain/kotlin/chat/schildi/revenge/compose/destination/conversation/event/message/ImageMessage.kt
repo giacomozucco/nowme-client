@@ -1,6 +1,8 @@
 package chat.schildi.revenge.compose.destination.conversation.event.message
 
 import shire.res.generated.resources.action_retry
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -66,6 +68,7 @@ fun ImageMessage(
     ImageMessage(
         eventId = eventId,
         source = image.source,
+        thumbnail = image.info?.thumbnailSource,
         blurhash = image.info?.blurhash,
         width = image.info?.width,
         height = image.info?.height,
@@ -95,6 +98,7 @@ fun ImageMessage(
     interactionState: MatrixFormatInteractionState?,
     isSticker: Boolean,
     modifier: Modifier = Modifier,
+    thumbnail: MediaSource? = null,
 ) {
     val captionLayoutResult = remember { mutableStateOf<TextLayoutResult?>(null) }
     val isTransparent = isSticker && messageMetadata?.preFormattedContent == null && inReplyTo == null
@@ -126,9 +130,19 @@ fun ImageMessage(
             bottomStart = bottomRadius,
             bottomEnd = bottomRadius,
         )
+        val original = MediaRequestData(source, MediaRequestData.Kind.Content)
+        val preview = when {
+            source.json?.contains("\"file\"") != true -> MediaRequestData(source, MediaRequestData.Kind.Thumbnail(640))
+            thumbnail?.json?.contains("\"file\"") == true -> MediaRequestData(thumbnail, MediaRequestData.Kind.Content)
+            else -> original
+        }
+        val fallback = remember(original, preview) { mutableStateOf(false) }
+        val context = LocalPlatformContext.current
+        val data = if (fallback.value) original else preview
         ImageMessageContent(
             eventId = eventId,
-            model = MediaRequestData(source, MediaRequestData.Kind.Content),
+            model = remember(data, context) { ImageRequest.Builder(context).data(data).size(640, 640).build() },
+            onPreviewError = { fallback.value = true },
             blurhash = blurhash,
             width = width,
             height = height,
@@ -152,6 +166,7 @@ fun ImageMessage(
 fun ColumnScope.ImageMessageContent(
     eventId: EventId?,
     model: Any,
+    onPreviewError: () -> Unit = {},
     blurhash: String? = null,
     width: Long? = null,
     height: Long? = null,
@@ -178,7 +193,10 @@ fun ColumnScope.ImageMessageContent(
             model = model.takeIf { allowShowMedia },
             contentDescription = null,
             imageLoader = imageLoader(),
-            onState = ::onAsyncImageState,
+            onState = { state ->
+                onAsyncImageState(state)
+                if (allowShowMedia && state is AsyncImagePainter.State.Error) onPreviewError()
+            },
             transform = rememberAnimatedImageTransform(),
             filterQuality = FilterQuality.High,
             contentScale = ContentScale.Fit,

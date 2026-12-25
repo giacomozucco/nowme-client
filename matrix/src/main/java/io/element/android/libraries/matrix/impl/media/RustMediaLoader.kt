@@ -19,6 +19,8 @@ import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.impl.core.toProgressWatcher
 import io.element.android.libraries.matrix.impl.exception.mapClientException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.use
 import java.io.File
@@ -61,6 +63,9 @@ class RustMediaLoader(
             }.mapFailure { it.mapClientException() }
         }
 
+    // Serialize matching originals until the SDK has populated its session cache.
+    private val originalLocks = Array(128) { Mutex() }
+
     override suspend fun downloadMediaFile(
         source: MediaSource,
         mimeType: String?,
@@ -68,19 +73,21 @@ class RustMediaLoader(
         useCache: Boolean,
         progressCallback: ProgressCallback?,
     ): Result<MediaFile> =
-        withContext(mediaDispatcher) {
-            runCatchingExceptions {
-                source.toRustMediaSource().use { mediaSource ->
-                    val mediaFile = innerClient.getMediaFile(
-                        mediaSource = mediaSource,
-                        filename = filename,
-                        // Fallback to a default mime type based on the main type, so that the SDK can create a file with the correct extension.
-                        mimeType = mimeType.ensureDefaultSubtype(),
-                        useCache = useCache,
-                        tempDir = cacheDirectory.path,
-                        progressWatcher = progressCallback?.toProgressWatcher(),
-                    )
-                    RustMediaFile(mediaFile)
+        originalLocks[source.safeUrl.hashCode() and 127].withLock {
+            withContext(mediaDispatcher) {
+                runCatchingExceptions {
+                    source.toRustMediaSource().use { mediaSource ->
+                        val mediaFile = innerClient.getMediaFile(
+                            mediaSource = mediaSource,
+                            filename = filename,
+                            // Fallback to a default mime type based on the main type, so that the SDK can create a file with the correct extension.
+                            mimeType = mimeType.ensureDefaultSubtype(),
+                            useCache = useCache,
+                            tempDir = cacheDirectory.path,
+                            progressWatcher = progressCallback?.toProgressWatcher(),
+                        )
+                        RustMediaFile(mediaFile)
+                    }
                 }
             }
         }

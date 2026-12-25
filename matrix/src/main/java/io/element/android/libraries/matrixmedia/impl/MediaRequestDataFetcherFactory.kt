@@ -25,6 +25,7 @@ internal class MediaRequestDataFetcherFactory(
         return RevengeCoilMediaFetcher(
             mediaLoader = matrixMediaLoader,
             mediaData = data,
+            disk = imageLoader.diskCache,
         )
     }
 }
