@@ -52,6 +52,7 @@ const val MATRIX_NOTIFY_PATH = "/_matrix/push/v1/notify"
 val DEFINITE_NON_GATEWAY_CODES = setOf(401, 403, 404, 405, 406)
 /** Max body size read from gateway discovery responses (.well-known, gateway probe). */
 private const val MAX_DISCOVERY_BODY_BYTES = 64L * 1024
+private const val MAX_WELL_KNOWN_REDIRECTS = 3
 
 @OptIn(ExperimentalAtomicApi::class)
 object AndroidPushRegistrationHandler {
@@ -308,15 +309,31 @@ object AndroidPushRegistrationHandler {
     private fun wellKnownGateway(sessionId: String): String? = runCatching {
         val server = sessionId.substringAfter(':', "").takeIf { it.isNotBlank() } ?: return@runCatching null
         val url = "https://$server/.well-known/matrix/client".toHttpUrlOrNull() ?: return@runCatching null
-        val request = Request.Builder().url(url).get().build()
-        RevengeDiscoveryOkHttpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@use null
-            val body = readLimitedBody(response) ?: return@use null
-            val gateway = Json.parseToJsonElement(body).jsonObject[NowMeConfig.WELL_KNOWN_PUSH_KEY]
-                ?.jsonObject?.get(NowMeConfig.WELL_KNOWN_PUSH_GATEWAY_FIELD)?.jsonPrimitive?.content
-            gateway?.let(::validGatewayUrl)
-        }
+        val body = fetchWellKnown(url, MAX_WELL_KNOWN_REDIRECTS) ?: return@runCatching null
+        val gateway = Json.parseToJsonElement(body).jsonObject[NowMeConfig.WELL_KNOWN_PUSH_KEY]
+            ?.jsonObject?.get(NowMeConfig.WELL_KNOWN_PUSH_GATEWAY_FIELD)?.jsonPrimitive?.content
+        gateway?.let(::validGatewayUrl)
     }.getOrNull()
+
+    /**
+     * The discovery client follows no redirects on its own, but servers commonly redirect the
+     * bare domain (e.g. giacomozucco.com to www.giacomozucco.com). Follow a few redirects by
+     * hand, https only; the announced gateway is still checked by [validGatewayUrl].
+     */
+    private fun fetchWellKnown(url: HttpUrl, redirectsLeft: Int): String? {
+        val request = Request.Builder().url(url).get().build()
+        return RevengeDiscoveryOkHttpClient.newCall(request).execute().use { response ->
+            when {
+                response.isRedirect -> {
+                    val next = response.header("Location")?.let(url::resolve)
+                    if (redirectsLeft <= 0 || next == null || !next.isHttps) null
+                    else fetchWellKnown(next, redirectsLeft - 1)
+                }
+                response.isSuccessful -> readLimitedBody(response)
+                else -> null
+            }
+        }
+    }
 
     /** Reads at most [MAX_DISCOVERY_BODY_BYTES]; null if larger or missing. */
     private fun readLimitedBody(response: Response): String? {
