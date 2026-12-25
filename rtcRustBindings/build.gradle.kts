@@ -122,6 +122,10 @@ fun registerAndroidRustBuild(buildType: String): TaskProvider<Task> {
             description = "Build matrix-rtc-ffi for Android $abi ($buildType)"
             group = "build"
             workingDir = rustRtcDir.asFile
+            if (buildType == "release") {
+                inputs.property("androidReleaseStrip", "symbols")
+                environment("CARGO_PROFILE_RELEASE_STRIP", "symbols")
+            }
             commandLine(
                 listOf(
                     "cargo", "ndk",
