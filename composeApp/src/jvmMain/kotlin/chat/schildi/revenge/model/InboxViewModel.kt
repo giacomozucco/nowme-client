@@ -20,7 +20,9 @@ import chat.schildi.revenge.actions.launchActionAsync
 import chat.schildi.revenge.actions.orActionValidationError
 import chat.schildi.revenge.actions.toActionResult
 import chat.schildi.revenge.compose.destination.inbox.isInvite
-import chat.schildi.revenge.compose.search.SearchProvider
+import chat.schildi.revenge.compose.search.GlobalSearchProvider
+import chat.schildi.revenge.nowme.search.InboxMessageSearch
+import chat.schildi.revenge.nowme.search.InboxSearchText
 import chat.schildi.resources.ComposableStringHolder
 import chat.schildi.resources.StringResourceHolder
 import chat.schildi.revenge.config.keybindings.Action
@@ -33,7 +35,9 @@ import chat.schildi.revenge.model.spaces.PSEUDO_SPACE_ID_NO_FILTER
 import chat.schildi.revenge.model.spaces.RevengeSpaceListDataSource
 import chat.schildi.revenge.model.spaces.SpaceAggregationDataSource
 import chat.schildi.revenge.model.spaces.SpaceListDataSource
+import chat.schildi.revenge.model.spaces.applyInboxFilter
 import chat.schildi.revenge.model.spaces.filterByVisible
+import chat.schildi.revenge.model.spaces.withoutArchived
 import chat.schildi.revenge.model.spaces.filterHierarchical
 import chat.schildi.revenge.model.spaces.findInHierarchy
 import chat.schildi.revenge.model.spaces.mergeSpaceHierarchy
@@ -160,10 +164,24 @@ class InboxViewModel(
     private val seenInvitesStore: SeenInvitesStore = UiState.appStateStore,
     // null will kick an async read if necessary, non-null just uses the cached value
     private val initialInboxState: PersistentInboxState? = appStateStore.config.value?.let { it.lastInboxState ?: PersistentInboxState() },
-) : ViewModel(), SearchProvider, KeyboardActionProvider<Action.Inbox>, TitleProvider {
+) : ViewModel(), GlobalSearchProvider, KeyboardActionProvider<Action.Inbox>, TitleProvider {
     private val log = Logger.withTag("Inbox")
 
     private val searchTerm = MutableStateFlow<String?>(null)
+
+    // NowMe: message results for the inbox search field, on every account
+    // NowMe: archived chats (m.lowpriority) are left out of both chat and message results
+    private val messageSearch = InboxMessageSearch(
+        viewModelScope,
+        combinedSessions,
+        excludedRooms = roomListDataSource.allRooms.map { rooms ->
+            rooms.filter { it.summary.info.isLowPriority }.mapTo(HashSet()) { it.sessionId to it.summary.roomId }
+        }.flowOn(Dispatchers.Default),
+    )
+    val messageSearchState = messageSearch.state
+
+    val recentSearches = appStateStore.recentSearches
+        .stateIn(viewModelScope, SharingStarted.Lazily, appStateStore.config.value?.recentSearches.orEmpty())
 
     // If an account is selected, automatically all non-selected accounts are treated as hidden,
     // and selected accounts are even shown even if they're otherwise muted.
@@ -284,25 +302,24 @@ class InboxViewModel(
         // Only filter by spaces if search term is empty
         if (searchTerm.isNullOrBlank()) {
             RoomListState(
-                rooms = selectedSpace?.applyFilter(rooms, seenRoomInvites) ?: rooms.toPersistentList(),
+                rooms = selectedSpace?.applyInboxFilter(rooms, seenRoomInvites)
+                    ?: rooms.withoutArchived().toPersistentList(),
                 searchTerm = null,
             )
         } else {
-            val lowercaseSearch = searchTerm.lowercase()
-            val searchedRooms = rooms.filter {
-                it.summary.info.name?.lowercase()?.contains(lowercaseSearch) == true ||
-                        it.summary.info.privateRoomName?.lowercase()?.contains(lowercaseSearch) == true
+            // NowMe: accent-insensitive, every word must match (prefixes first)
+            val queryWords = InboxSearchText.words(searchTerm)
+            val searchedRooms = rooms.withoutArchived().mapNotNull { room ->
+                listOfNotNull(
+                    InboxSearchText.matchRank(room.summary.info.name, queryWords),
+                    InboxSearchText.matchRank(room.summary.info.privateRoomName, queryWords),
+                ).minOrNull()?.let { rank -> rank to room }
             }.sortedWith(compareBy(
-                {
-                    minOf(
-                        it.summary.info.name?.lowercase()?.indexOf(lowercaseSearch)?.takeIf { it >= 0 } ?: Integer.MAX_VALUE,
-                        it.summary.info.privateRoomName?.lowercase()?.indexOf(lowercaseSearch)?.takeIf { it >= 0 } ?: Integer.MAX_VALUE,
-                    )
-                },
-                { it.summary.latestEventTimestamp == null },
-                { it.summary.latestEventTimestamp?.let { -it } },
-                { sessionIdOrder[it.sessionId.value] ?: Int.MAX_VALUE },
-            ))
+                { it.first },
+                { it.second.summary.latestEventTimestamp == null },
+                { it.second.summary.latestEventTimestamp?.let { -it } },
+                { sessionIdOrder[it.second.sessionId.value] ?: Int.MAX_VALUE },
+            )).map { it.second }
             RoomListState(
                 rooms = searchedRooms.toPersistentList(),
                 searchTerm = searchTerm,
@@ -487,13 +504,26 @@ class InboxViewModel(
 
     override fun onSearchType(query: String) {
         searchTerm.value = query
+        messageSearch.setQuery(query)
     }
 
     override fun onSearchEnter(query: String) = onSearchType(query)
 
     override fun onSearchCleared() {
         searchTerm.value = null
+        messageSearch.setQuery(null)
     }
+
+    /** NowMe: remember a search that led somewhere (opened chat or message). Device-local only. */
+    fun rememberSearch(query: String?) {
+        if (!query.isNullOrBlank()) appStateStore.addRecentSearch(query)
+    }
+
+    fun removeRecentSearch(query: String) = appStateStore.removeRecentSearch(query)
+
+    fun clearRecentSearches() = appStateStore.clearRecentSearches()
+
+    fun loadMoreMessageResults() = messageSearch.loadMore()
 
     override fun getPossibleActions(): Set<Action.Inbox> = Action.Inbox.entries.toSet()
     override fun ensureActionType(action: Action) = action as? Action.Inbox

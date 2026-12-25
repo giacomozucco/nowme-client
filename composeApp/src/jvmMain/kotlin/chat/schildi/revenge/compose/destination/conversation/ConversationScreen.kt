@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chat.schildi.lib.preferences.ScPrefs
+import chat.schildi.revenge.media.AudioPlayback
 import chat.schildi.revenge.Anim
 import chat.schildi.revenge.model.conversation.ConversationViewModel
 import chat.schildi.revenge.Destination
@@ -137,6 +138,13 @@ fun ConversationScreen(
     DisposableEffect(Unit) {
         onDispose {
             viewModel.onUiDispose()
+        }
+    }
+
+    // NowMe: audio from this room stops when the room screen is left
+    DisposableEffect(destination.sessionId, destination.roomId) {
+        onDispose {
+            AudioPlayback.stopForRoom(destination.sessionId, destination.roomId)
         }
     }
 

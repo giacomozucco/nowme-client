@@ -11,6 +11,7 @@ package io.element.android.libraries.matrix.impl
 import chat.schildi.notifications.SyncNotification
 import chat.schildi.notifications.SyncNotificationService
 import chat.schildi.matrixsdk.ScTimelineFilterSettings
+import chat.schildi.matrixsdk.nowme.search.SearchBackfillController // NowMe
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
@@ -246,6 +247,9 @@ class RustMatrixClient(
         sessionDispatcher = sessionDispatcher,
     )
 
+    // NowMe: local search index backfill (depth and network policy per platform)
+    val nowMeSearchBackfill = SearchBackfillController(innerClient, sessionCoroutineScope, syncService.syncState.map { it == SyncState.Running })
+
     private val roomSyncSubscriber: RoomSyncSubscriber = RoomSyncSubscriber(innerRoomListService, dispatchers)
 
     override val roomListService: RoomListService = RustRoomListService(
@@ -385,6 +389,8 @@ class RustMatrixClient(
         sessionCoroutineScope.launch(sessionDispatcher) {
             refreshIgnoredUsers()
         }
+
+        if (isMessageSearchAvailable) nowMeSearchBackfill.start() // NowMe
 
         sessionCoroutineScope.launch {
             // Start notification settings

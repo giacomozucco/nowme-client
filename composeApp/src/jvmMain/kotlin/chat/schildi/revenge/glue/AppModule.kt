@@ -29,6 +29,7 @@ import okhttp3.OkHttpClient
 import org.matrix.rustcomponents.sdk.HttpSettings
 import org.matrix.rustcomponents.sdk.RequestConfig
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 val RevengeOkHttpClient = OkHttpClient.Builder().apply {
     addInterceptor(
@@ -42,6 +43,18 @@ val RevengeOkHttpClient = OkHttpClient.Builder().apply {
         }
     )
 }.build()
+
+/**
+ * NowMe: client for push gateway discovery (`.well-known`, UnifiedPush gateway probe).
+ * Derived from [RevengeOkHttpClient] without changing its global behaviour: no automatic
+ * redirects (the .well-known lookup follows a few by hand, https only, no private hosts) and a
+ * short call timeout.
+ */
+val RevengeDiscoveryOkHttpClient: OkHttpClient = RevengeOkHttpClient.newBuilder()
+    .followRedirects(false)
+    .followSslRedirects(false)
+    .callTimeout(10, TimeUnit.SECONDS)
+    .build()
 
 @BindingContainer
 @ContributesTo(AppScope::class)

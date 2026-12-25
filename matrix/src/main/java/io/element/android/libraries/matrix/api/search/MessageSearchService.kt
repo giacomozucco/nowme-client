@@ -7,6 +7,7 @@
 
 package io.element.android.libraries.matrix.api.search
 
+import chat.schildi.matrixsdk.nowme.search.NowMeMessageSearch
 import io.element.android.libraries.matrix.api.core.RoomId
 import kotlinx.coroutines.CoroutineScope
 
@@ -33,4 +34,10 @@ interface MessageSearchService {
      * results surface.
      */
     fun createMessageSearch(scope: CoroutineScope, roomId: RoomId? = null): MessageSearch
+
+    /**
+     * NowMe: a new cursor taking a structured query (prefix words, accent folding, filters pushed
+     * down into the index). Same lifecycle rules as [createMessageSearch].
+     */
+    fun createNowMeSearch(scope: CoroutineScope): NowMeMessageSearch
 }

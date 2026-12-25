@@ -42,7 +42,7 @@ class SpaceAggregationDataSource(
         scPreferencesStore.settingFlow(ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS),
         seenInvitesStore.seenInvites(),
     ) { allRoomsValue, rootSpaces, useClientGeneratedCounts, seenRoomInvites ->
-        val totalUnreadCounts = getAggregatedUnreadCounts(allRoomsValue, useClientGeneratedCounts, seenRoomInvites)
+        val totalUnreadCounts = getAggregatedUnreadCounts(allRoomsValue.withoutArchived(), useClientGeneratedCounts, seenRoomInvites)
         val newEnrichedSpaces = rootSpaces.map { space ->
             space.enrich {
                 getUnreadCountsForSpace(it, allRoomsValue, useClientGeneratedCounts, seenRoomInvites)
@@ -57,7 +57,7 @@ class SpaceAggregationDataSource(
         useClientGeneratedUnreadCounts: Boolean,
         seenRoomInvites: Set<ScopedRoomKey>,
     ) = getAggregatedUnreadCounts(
-        space.applyFilter(allRooms, seenRoomInvites),
+        space.applyInboxFilter(allRooms, seenRoomInvites),
         useClientGeneratedUnreadCounts,
         seenRoomInvites,
     )

@@ -3,7 +3,7 @@ package chat.schildi.revenge.compose.destination.inbox
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
-import androidx.compose.material.icons.filled.LowPriority
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Visibility
@@ -39,7 +39,7 @@ import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.flowOf
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_context_favorite_toggle
-import shire.res.generated.resources.action_context_low_priority_toggle
+import shire.res.generated.resources.nowme_action_archived_toggle
 import shire.res.generated.resources.action_join
 import shire.res.generated.resources.action_leave
 import shire.res.generated.resources.action_mark_as_read
@@ -124,8 +124,9 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
                 keyboardShortcut = Key.F,
             ),
             ContextMenuActionEntry(
-                Res.string.action_context_low_priority_toggle.toStringHolder(),
-                rememberVectorPainter(Icons.Default.LowPriority),
+                // NowMe: low priority is presented as "Archived"
+                Res.string.nowme_action_archived_toggle.toStringHolder(),
+                rememberVectorPainter(Icons.Default.Archive),
                 Action.Room.MarkLowPriority,
                 persistentListOf((!summary.info.isLowPriority).toString()),
                 decoration = ContextMenuDecoration.Toggle(summary.info.isLowPriority),

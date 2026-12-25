@@ -76,7 +76,9 @@ import chat.schildi.revenge.model.spaces.resolveSelection
 import chat.schildi.revenge.publishTitle
 import chat.schildi.revenge.viewModelKey
 import chat.schildi.theme.scExposures
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
@@ -152,6 +154,14 @@ fun InboxScreen(
                 val roomsByRoomId = viewModel.roomsByRoomId.collectAsState().value
                 val dmsByHeroes = viewModel.dmsByHeroes.collectAsState().value
                 val needsAccountDisambiguation = (accountsSorted?.count { it.isCurrentlyVisible } ?: 0) > 1
+                // NowMe: recent searches while the field is active and empty, message results while searching
+                val messageSearchState = viewModel.messageSearchState.collectAsState().value
+                val recentSearches = if (searchQuery != null && searchQuery.isBlank()) {
+                    viewModel.recentSearches.collectAsState().value.toImmutableList()
+                } else {
+                    persistentListOf()
+                }
+                val showMessageResults = !searchQuery.isNullOrBlank() && messageSearchState.query != null
 
                 val spaceSwipeState = rememberSpaceSwipeState()
                 val spaceSelectionState = spaces.toSelectionState(spaceSelection)
@@ -181,10 +191,11 @@ fun InboxScreen(
                 }
 
                 // Observe which rooms are visible in the list so subscribe to room list updates
-                LaunchedEffect(listState, rooms, accountsSorted) {
+                LaunchedEffect(listState, rooms, accountsSorted, recentSearches.size) {
                     snapshotFlow {
-                        // Adjust for header account selector offset
-                        val roomsOffset = if (!accountsSorted.isNullOrEmpty()) 1 else 0
+                        // Adjust for header account selector and recent searches offset
+                        val roomsOffset = (if (!accountsSorted.isNullOrEmpty()) 1 else 0) +
+                                inboxRecentSearchItemCount(recentSearches)
                         listState.layoutInfo.visibleItemsInfo.map { it.index - roomsOffset }
                     }
                         .debounce(200)
@@ -193,26 +204,13 @@ fun InboxScreen(
                             viewModel.onVisibleRoomsChanged(visibleRooms)
                         }
                 }
+                // NowMe: horizontal swipes on the list belong to the row actions (InboxRowSwipeable);
+                // spaces stay reachable from the space bar.
                 Box(
-                    Modifier
-                        .fillMaxSize()
-                        .spaceSwipe(
-                            swipeState = spaceSwipeState,
-                            selectionState = spaceSelectionState,
-                        ) { space ->
-                            viewModel.setSpaceSelection(
-                                if (spaceSelection.isEmpty()) {
-                                    listOf(space?.selectionId ?: PSEUDO_SPACE_ID_NO_FILTER)
-                                } else {
-                                    val parentId = spaceSelection.getOrNull(spaceSelection.size - 2)
-                                    spaceSelection.take(spaceSelection.size - 1) +
-                                            (space?.selectionId?.takeIf { it != parentId } ?: PSEUDO_SPACE_ID_NO_FILTER)
-                                }
-                            )
-                        },
+                    Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (rooms.isNullOrEmpty()) {
+                    if (rooms.isNullOrEmpty() && !showMessageResults && recentSearches.isEmpty()) {
                         Column(contentModifier.fillMaxSize()) {
                             if (!accountsSorted.isNullOrEmpty()) {
                                 AccountSelectorRow(
@@ -284,8 +282,9 @@ fun InboxScreen(
                                     )
                                 }
                             }
+                            inboxRecentSearchItems(viewModel, recentSearches)
                             items(
-                                rooms,
+                                rooms.orEmpty(),
                                 key = { room ->
                                     Pair(room.sessionId, room.summary.roomId)
                                 }
@@ -305,7 +304,13 @@ fun InboxScreen(
                                     needsAccountDisambiguation = needsDisambiguation,
                                     drafts = drafts[room.key],
                                     iconsOnly = iconsOnly,
+                                    onNavigate = if (searchQuery.isNullOrBlank()) null else {{
+                                        viewModel.rememberSearch(searchQuery)
+                                    }},
                                 )
+                            }
+                            if (showMessageResults && !iconsOnly) {
+                                inboxMessageResultItems(viewModel, messageSearchState, roomsByRoomId)
                             }
                         }
 
