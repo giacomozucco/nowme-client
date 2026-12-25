@@ -11,6 +11,8 @@ import chat.schildi.revenge.database.revengeDatabase
 import chat.schildi.revenge.notification.NotificationId
 import chat.schildi.revenge.notification.platformActiveNotificationRooms
 import chat.schildi.revenge.notification.platformAutoDismissNotification
+import chat.schildi.revenge.notification.platformDismissNotification
+import chat.schildi.revenge.nowme.isArchivedRoom
 import chat.schildi.revenge.notification.platformRedactNotificationMessage
 import chat.schildi.revenge.notification.platformNotify
 import chat.schildi.revenge.notification.platformNotifyMessage
@@ -149,6 +151,17 @@ object PushNotificationHandler {
             }
 
         var didNotify = false
+
+        // NowMe: archived chats (m.lowpriority) never notify; their pushes are just marked resolved
+        if (pushes.isNotEmpty() && client.isArchivedRoom(roomId)) {
+            log.d { "Dropping ${pushes.size} pushes for archived room $sessionId/$roomId" }
+            pushes.forEach { push ->
+                pushDao.markPushResolved(sessionId = push.sessionId, roomId = push.roomId, eventId = push.eventId)
+            }
+            platformDismissNotification(sessionId, roomId)
+            pushDao.deleteOldPushHistory()
+            return PushResolutionOutcome.Done
+        }
 
         if (pushes.isNotEmpty()) {
             val result = client.notificationService.getNotifications(

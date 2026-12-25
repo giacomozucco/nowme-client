@@ -170,7 +170,14 @@ class InboxViewModel(
     private val searchTerm = MutableStateFlow<String?>(null)
 
     // NowMe: message results for the inbox search field, on every account
-    private val messageSearch = InboxMessageSearch(viewModelScope, combinedSessions)
+    // NowMe: archived chats (m.lowpriority) are left out of both chat and message results
+    private val messageSearch = InboxMessageSearch(
+        viewModelScope,
+        combinedSessions,
+        excludedRooms = roomListDataSource.allRooms.map { rooms ->
+            rooms.filter { it.summary.info.isLowPriority }.mapTo(HashSet()) { it.sessionId to it.summary.roomId }
+        }.flowOn(Dispatchers.Default),
+    )
     val messageSearchState = messageSearch.state
 
     val recentSearches = appStateStore.recentSearches
@@ -302,7 +309,7 @@ class InboxViewModel(
         } else {
             // NowMe: accent-insensitive, every word must match (prefixes first)
             val queryWords = InboxSearchText.words(searchTerm)
-            val searchedRooms = rooms.mapNotNull { room ->
+            val searchedRooms = rooms.withoutArchived().mapNotNull { room ->
                 listOfNotNull(
                     InboxSearchText.matchRank(room.summary.info.name, queryWords),
                     InboxSearchText.matchRank(room.summary.info.privateRoomName, queryWords),

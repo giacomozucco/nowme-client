@@ -30,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -86,6 +87,8 @@ data class InboxMessageSearchState(
 class InboxMessageSearch(
     private val scope: CoroutineScope,
     private val sessions: CombinedSessions,
+    /** NowMe: (account, room) pairs whose messages never show up in the results (archived chats). */
+    private val excludedRooms: Flow<Set<Pair<SessionId, RoomId>>> = flowOf(emptySet()),
 ) {
     private val log = Logger.withTag("InboxMessageSearch")
 
@@ -153,17 +156,21 @@ class InboxMessageSearch(
         },
         activeQuery,
         failedSessions,
-    ) { (hits, pagination), activeQuery, failed ->
+        excludedRooms.distinctUntilChanged(),
+    ) { (hits, pagination), activeQuery, failed, excluded ->
         if (activeQuery == null) {
             InboxMessageSearchState.Idle
         } else {
             val sessionCount = pagination.size
-            val merged = mergeHits(hits)
+            // Filter before merging, so a room archived on one account still shows its messages
+            // through another account where it is not archived
+            val merged = mergeHits(hits.filterNot { (it.sessionId to it.roomId) in excluded })
             InboxMessageSearchState(
                 query = activeQuery,
                 hits = merged,
                 isLoading = pagination.any { it is MessageSearchPaginationState.Loading },
-                canLoadMore = merged.isNotEmpty() &&
+                // A page made only of archived hits must not hide the pages after it
+                canLoadMore = hits.isNotEmpty() &&
                     pagination.any { it is MessageSearchPaginationState.Idle && !it.endReached },
                 // No account could open a search service, or every search failed
                 isUnavailable = sessionCount == 0 || failed.size >= sessionCount,

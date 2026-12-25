@@ -5,6 +5,7 @@ import chat.schildi.revenge.preferences.RevengePrefs
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.ScCoroutines
 import chat.schildi.revenge.UiState
+import chat.schildi.revenge.nowme.isArchivedRoom
 import chat.schildi.revenge.plaintext.NotificationEventTextFormat
 import chat.schildi.revenge.util.tryOrNull
 import co.touchlab.kermit.Logger
@@ -14,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.merge
@@ -38,8 +40,9 @@ object SyncingNotificationProcessor {
         if (allowNotifications && muted != null) {
             val filteredSessions = sessions.filter { it.client.sessionId !in muted }
             log.d { "Initializing notification listener for [${filteredSessions.joinToString()}]" }
-            filteredSessions.map {
-                it.client.syncNotifications()
+            filteredSessions.map { session ->
+                // NowMe: archived chats (m.lowpriority) never notify
+                session.client.syncNotifications().filter { !session.client.isArchivedRoom(it.roomId) }
             }
         } else {
             emptyList()
