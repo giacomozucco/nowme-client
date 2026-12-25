@@ -14,7 +14,7 @@ import chat.schildi.revenge.UiState
 import chat.schildi.revenge.androidWindowManager
 import chat.schildi.revenge.database.push.PushRegistrationEntity
 import chat.schildi.revenge.database.revengeDatabase
-import chat.schildi.revenge.glue.RevengeOkHttpClient
+import chat.schildi.revenge.glue.RevengeDiscoveryOkHttpClient
 import chat.schildi.revenge.nowme.NowMeConfig
 import chat.schildi.revenge.preferences.RevengePrefs
 import co.touchlab.kermit.Logger
@@ -32,10 +32,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
+import okhttp3.Response
 import org.unifiedpush.android.connector.UnifiedPush
 import org.unifiedpush.android.connector.data.PushEndpoint
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.uuid.Uuid
@@ -43,6 +50,9 @@ import kotlin.uuid.Uuid
 const val DEFAULT_GATEWAY = NowMeConfig.PUSH_GATEWAY_URL
 const val MATRIX_NOTIFY_PATH = "/_matrix/push/v1/notify"
 val DEFINITE_NON_GATEWAY_CODES = setOf(401, 403, 404, 405, 406)
+/** Max body size read from gateway discovery responses (.well-known, gateway probe). */
+private const val MAX_DISCOVERY_BODY_BYTES = 64L * 1024
+private const val MAX_WELL_KNOWN_REDIRECTS = 3
 
 @OptIn(ExperimentalAtomicApi::class)
 object AndroidPushRegistrationHandler {
@@ -60,6 +70,9 @@ object AndroidPushRegistrationHandler {
     private val pushDao = revengeDatabase.pushNotificationDao()
 
     private val deviceName = platformDeviceName ?: "Android"
+
+    // NowMe: registrations whose gateway was already re-checked in this process (see loop below).
+    private val gatewayRechecked = ConcurrentHashMap.newKeySet<String>()
 
     fun launch() {
         if (!isLaunched.exchange(true)) {
@@ -122,11 +135,34 @@ object AndroidPushRegistrationHandler {
                         pushDao.insertPushRegistration(registration)
                     }
                     needsEndpoint.forEach { registration ->
-                        log.d { "Registering push for ${registration.sessionId}, instance=${registration.clientSecret}" }
+                        log.d { "Registering UnifiedPush for ${registration.sessionId}" }
                         UnifiedPush.register(RevengeApplication.instance, instance = registration.clientSecret)
                     }
                 } else {
                     log.w { "No UnifiedPush distributor selected" }
+                }
+            }
+            // NowMe: retry homeserver registrations that have an endpoint but failed earlier
+            // (no client yet, setHttpPusher error); a simple retry on every loop run.
+            val pendingHomeserver = currentRegistrations.filter {
+                it.sessionId in notifiableSessions && it.endpoint != null && !it.homeserverRegistered
+            }
+            pendingHomeserver.forEach { registration ->
+                log.i { "Retrying Matrix push registration for ${registration.sessionId}" }
+                registerHomeserverPush(registration.clientSecret)
+            }
+            // NowMe: the gateway can change after a pusher was registered (new .well-known, distributor
+            // moved). Re-check once per process start; if it differs, re-register (append=false and
+            // the same appId+pushKey replace the existing pusher on the homeserver).
+            currentRegistrations.filter {
+                it.sessionId in notifiableSessions && it.endpoint != null && it.homeserverRegistered &&
+                    gatewayRechecked.add(it.clientSecret)
+            }.forEach { registration ->
+                val resolved = resolveGateway(registration.endpoint!!, registration.gateway, registration.sessionId)
+                if (resolved != registration.gateway) {
+                    log.i { "Push gateway changed for ${registration.sessionId}, re-registering" }
+                    pushDao.markHomeserverUnregistered(registration.clientSecret)
+                    registerHomeserverPush(registration.clientSecret)
                 }
             }
             if (needsUnregistration.isNotEmpty()) {
@@ -164,18 +200,22 @@ object AndroidPushRegistrationHandler {
         }
 
     fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
-        log.i { "Received UnifiedPush endpoint for instance=$instance: ${endpoint.url}" }
+        log.i { "Received UnifiedPush endpoint (present) for ${sessionTag(instance)}" }
         scope.launch(Dispatchers.IO) {
             pushDao.updateEndpoint(instance, endpoint.url)
             registerHomeserverPush(instance)
         }
     }
 
+    /** Non-sensitive identifier for an instance (clientSecret) in logs: a short hash, never the value. */
+    private fun sessionTag(instance: String): String =
+        "instance#" + instance.hashCode().toUInt().toString(16)
+
     fun onPushUnregistered(instance: String) {
-        log.i { "UnifiedPush unregistered for instance=$instance" }
+        log.i { "UnifiedPush unregistered for ${sessionTag(instance)}" }
         scope.launch(Dispatchers.IO) {
             val registration = pushDao.getPushRegistration(instance) ?: run {
-                log.i { "Did not find UnifiedPush registration for instance=$instance that just unregistered" }
+                log.i { "Did not find UnifiedPush registration for ${sessionTag(instance)} that just unregistered" }
                 return@launch
             }
             unregisterPush(registration, unregisterUnifiedPush = false)
@@ -230,9 +270,9 @@ object AndroidPushRegistrationHandler {
                 log.e { "Skip Matrix push registration for ${registration.sessionId}, no endpoint" }
                 return@forEach
             }
-            val gateway = resolveGateway(registration.endpoint, registration.gateway)
+            val gateway = resolveGateway(registration.endpoint, registration.gateway, registration.sessionId)
             val payload = serializeUnifiedPushDefaultPayload(registration.clientSecret)
-            log.i { "Registering push for ${registration.sessionId} at ${registration.endpoint} via ${registration.gateway}" }
+            log.i { "Registering push for ${registration.sessionId} via gateway host ${gateway.toHttpUrlOrNull()?.host}" }
             client.pushersService.setHttpPusher(
                 SetHttpPusherData(
                     pushKey = registration.endpoint,
@@ -259,25 +299,113 @@ object AndroidPushRegistrationHandler {
         }
     }
 
-    private fun resolveGateway(endpoint: String, previousGateway: String?): String {
-        val candidate = runCatching {
+    /**
+     * NowMe: push gateway announced by the user's own server in `.well-known/matrix/client`
+     * as `{"chat.nowme.push": {"gateway": "https://…/_matrix/push/v1/notify"}}`
+     * ([NowMeConfig.WELL_KNOWN_PUSH_KEY] / [NowMeConfig.WELL_KNOWN_PUSH_GATEWAY_FIELD]),
+     * e.g. giacomozucco.com. Used as the fallback instead of a gateway address built into the app;
+     * [DEFAULT_GATEWAY] is only the last resort. Values that fail [validGatewayUrl] are ignored.
+     */
+    private fun wellKnownGateway(sessionId: String): String? = runCatching {
+        val server = sessionId.substringAfter(':', "").takeIf { it.isNotBlank() } ?: return@runCatching null
+        val url = "https://$server/.well-known/matrix/client".toHttpUrlOrNull() ?: return@runCatching null
+        val body = fetchWellKnown(url, MAX_WELL_KNOWN_REDIRECTS) ?: return@runCatching null
+        val gateway = Json.parseToJsonElement(body).jsonObject[NowMeConfig.WELL_KNOWN_PUSH_KEY]
+            ?.jsonObject?.get(NowMeConfig.WELL_KNOWN_PUSH_GATEWAY_FIELD)?.jsonPrimitive?.content
+        gateway?.let(::validGatewayUrl)
+    }.getOrNull()
+
+    /**
+     * The discovery client follows no redirects on its own, but servers commonly redirect the
+     * bare domain (e.g. giacomozucco.com to www.giacomozucco.com). Follow a few redirects by
+     * hand, https only and never to a private/LAN host; the announced gateway is still checked by [validGatewayUrl].
+     */
+    private fun fetchWellKnown(url: HttpUrl, redirectsLeft: Int): String? {
+        val request = Request.Builder().url(url).get().build()
+        return RevengeDiscoveryOkHttpClient.newCall(request).execute().use { response ->
+            when {
+                response.isRedirect -> {
+                    val next = response.header("Location")?.let(url::resolve)
+                    if (redirectsLeft <= 0 || next == null || !next.isHttps || isPrivateHost(next.host)) null
+                    else fetchWellKnown(next, redirectsLeft - 1)
+                }
+                response.isSuccessful -> readLimitedBody(response)
+                else -> null
+            }
+        }
+    }
+
+    /** Reads at most [MAX_DISCOVERY_BODY_BYTES]; null if larger or missing. */
+    private fun readLimitedBody(response: Response): String? {
+        val body = response.body ?: return null
+        if (body.contentLength() > MAX_DISCOVERY_BODY_BYTES) return null
+        val source = body.source()
+        // Ask for one byte more than the limit: if it is there, the body is too large.
+        if (source.request(MAX_DISCOVERY_BODY_BYTES + 1)) return null
+        return source.buffer.clone().readUtf8()
+    }
+
+    /**
+     * Returns the normalized gateway URL if it is acceptable: https, non-empty host, no userinfo,
+     * not a loopback/private/link-local/internal address. Otherwise null (treated as missing).
+     */
+    private fun validGatewayUrl(raw: String): String? {
+        val url = raw.trim().toHttpUrlOrNull() ?: return null
+        if (!url.isHttps) return null
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+        if (url.host.isBlank() || isPrivateHost(url.host)) return null
+        return url.toString()
+    }
+
+    private val ipv4Literal = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+
+    private fun isPrivateHost(host: String): Boolean {
+        val h = host.lowercase().trimEnd('.')
+        if (h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") ||
+            h.endsWith(".internal") || h.endsWith(".lan") || h.endsWith(".home.arpa") || '.' !in h && ':' !in h
+        ) {
+            return true
+        }
+        // Only IP literals are checked here (no DNS lookup); HttpUrl gives IPv6 without brackets.
+        if (!ipv4Literal.matches(h) && ':' !in h) return false
+        val address = runCatching { InetAddress.getByName(h) }.getOrNull() ?: return true
+        if (address.isLoopbackAddress || address.isAnyLocalAddress || address.isLinkLocalAddress ||
+            address.isSiteLocalAddress || address.isMulticastAddress
+        ) {
+            return true
+        }
+        val b = address.address
+        return when (address) {
+            // 100.64.0.0/10 (CGNAT, Tailscale)
+            is Inet4Address -> (b[0].toInt() and 0xff) == 100 && (b[1].toInt() and 0xc0) == 64
+            // fc00::/7 (unique local)
+            is Inet6Address -> (b[0].toInt() and 0xfe) == 0xfc
+            else -> true
+        }
+    }
+
+    private fun resolveGateway(endpoint: String, previousGateway: String?, sessionId: String): String {
+        // wellKnownGateway() never throws (everything is inside its runCatching).
+        val fallback by lazy { wellKnownGateway(sessionId) ?: DEFAULT_GATEWAY }
+        val candidate: HttpUrl = runCatching {
             val endpointUri = URI(endpoint)
-            URI(endpointUri.scheme, null, endpointUri.host, endpointUri.port, MATRIX_NOTIFY_PATH, null, null).toString()
-        }.getOrNull() ?: return DEFAULT_GATEWAY
-        val request = Request.Builder().url(candidate).get().build()
+            URI(endpointUri.scheme, null, endpointUri.host, endpointUri.port, MATRIX_NOTIFY_PATH, null, null)
+                .toString().toHttpUrlOrNull()
+        }.getOrNull() ?: return fallback
         return runCatching {
-            RevengeOkHttpClient.newCall(request).execute().use { response ->
+            val request = Request.Builder().url(candidate).get().build()
+            RevengeDiscoveryOkHttpClient.newCall(request).execute().use { response ->
                 when {
                     response.isSuccessful -> {
-                        val body = response.body?.string() ?: return@use DEFAULT_GATEWAY
+                        val body = readLimitedBody(response) ?: return@use fallback
                         val gateway = Json.parseToJsonElement(body).jsonObject["unifiedpush"]
                             ?.jsonObject?.get("gateway")?.jsonPrimitive?.content
-                        candidate.takeIf { gateway == "matrix" } ?: DEFAULT_GATEWAY
+                        candidate.toString().takeIf { gateway == "matrix" } ?: fallback
                     }
-                    response.code in DEFINITE_NON_GATEWAY_CODES -> DEFAULT_GATEWAY
-                    else -> previousGateway ?: DEFAULT_GATEWAY
+                    response.code in DEFINITE_NON_GATEWAY_CODES -> fallback
+                    else -> previousGateway ?: fallback
                 }
             }
-        }.getOrElse { previousGateway ?: DEFAULT_GATEWAY }
+        }.getOrElse { previousGateway ?: fallback }
     }
 }

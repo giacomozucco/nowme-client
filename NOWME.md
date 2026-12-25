@@ -14,6 +14,11 @@ The fork is kept as close to upstream as possible, so that upstream merges stay 
 
 - App name "NowMe", Android applicationId `com.giacomozucco.nowme` (debug: `com.giacomozucco.nowme.debug`),
   desktop package name `nowme` and config/data directories `NowMe`, so it installs next to SchildiChat.
+- Global search (in progress, see [docs/nowme/search.md](docs/nowme/search.md)): the local
+  message search index is on (`FeatureFlags.MessageSearch`), automatic back-pagination is on by
+  default, and the index is backfilled 12 months deep on desktop and 3 months on the phone (Wi-Fi
+  only, app in the foreground). Code in `chat.schildi.matrixsdk.nowme.search` (matrix module) and
+  `chat.schildi.revenge.nowme.search` (app); upstream files touched only at lines marked `// NowMe`.
 - External SchildiChat/SpiritCroc services are not used. Endpoints live in one place:
   `composeApp/src/jvmMain/kotlin/chat/schildi/revenge/nowme/NowMeConfig.kt`.
   - Bug reports (rageshake): disabled.
@@ -22,6 +27,37 @@ The fork is kept as close to upstream as possible, so that upstream merges stay 
     which is also the Matrix push gateway (`/_matrix/push/v1/notify`). Upstream's embedded FOSS FCM
     distributor (Google FCM + SpiritCroc's gateway) is removed, together with its "Force FCM
     distributor" setting.
+
+## Matrix Rust SDK fork
+
+The `matrix-rust-sdk` submodule points to our fork
+[giacomozucco/nowme-matrix-rust-sdk](https://github.com/giacomozucco/nowme-matrix-rust-sdk)
+(a fork of SchildiChat's fork, same Apache-2.0 license) instead of `SchildiChat/matrix-rust-sdk`.
+This is the only build change: `.gitmodules` has the fork's URL and the submodule commit is on
+the fork's `nowme/search` branch. The Gradle scripts are unchanged (they build `../matrix-rust-sdk`).
+
+The fork's `nowme/search` branch is SchildiChat's SDK commit plus one small patch for global
+search (every change marked `NowMe`):
+
+- accent folding (`perche` finds `perché`) and prefix matching (`rist` finds `ristorante`) in the
+  local search index; the index format changes, so an existing index is deleted and rebuilt, and
+  the stored events are indexed again (`reindexed-v2-nowme` marker);
+- exact room-set restriction for global search (`SearchService.setQueryInRooms`);
+- search backfill with configurable depth and progress
+  (`Client.runSearchBackfillWithDepth` + `SearchBackfillProgressListener`).
+
+Existing checkouts must pick up the new URL once:
+
+```shell
+git pull
+git submodule sync
+git submodule update --init --recursive
+```
+
+Updating the SDK when upstream (Revenge) bumps its submodule: sync the fork's `main` with
+SchildiChat (`gh repo sync giacomozucco/nowme-matrix-rust-sdk -b main`), rebase `nowme/search`
+on the new upstream commit, push it, and point the submodule at the rebased commit. Expect a full
+Rust rebuild.
 
 ## Building
 
@@ -54,4 +90,6 @@ git submodule update --init --recursive
 ```
 
 Conflicts, if any, should be limited to the few call sites that refer to `NowMeConfig`, the
-app-name strings, the applicationId and the desktop package names.
+app-name strings, the applicationId and the desktop package names, plus the `// NowMe` lines of
+the search feature (`FeatureFlags.kt`, `ScPrefs.kt`, `RustMatrixClient.kt`, `RevengeApplication.kt`)
+and the `matrix-rust-sdk` submodule pointer (see above).

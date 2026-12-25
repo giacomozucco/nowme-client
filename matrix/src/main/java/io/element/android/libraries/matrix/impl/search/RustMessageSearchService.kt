@@ -7,6 +7,7 @@
 
 package io.element.android.libraries.matrix.impl.search
 
+import chat.schildi.matrixsdk.nowme.search.NowMeMessageSearch
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.search.MessageSearch
 import io.element.android.libraries.matrix.api.search.MessageSearchService
@@ -29,5 +30,9 @@ class RustMessageSearchService(
             dispatcher = sessionDispatcher,
             roomId = roomId,
         )
+    }
+
+    override fun createNowMeSearch(scope: CoroutineScope): NowMeMessageSearch {
+        return NowMeMessageSearch.create(client, scope, sessionDispatcher)
     }
 }

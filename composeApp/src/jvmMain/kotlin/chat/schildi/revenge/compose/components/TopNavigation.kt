@@ -183,9 +183,21 @@ fun RowScope.TopNavigationSearchOrTitle(
         throw IllegalStateException("Called TopNavigationSearchOrTitle without search provider")
     },
     searchFocusContainer: Uuid? = null,
+    alwaysShowSearchBar: Boolean = false,
     onTitleClick: (() -> Unit)? = null,
 ) {
     val keyHandler = LocalKeyboardActionHandler.current
+    if (alwaysShowSearchBar) {
+        // NowMe: the field is always there (inbox); clicking it or Ctrl+K only gives it focus
+        SearchBar(
+            searchProvider,
+            searchFocusContainer,
+            modifier.weight(1f),
+            showClearButton = true,
+            alwaysVisible = true,
+        )
+        return
+    }
     val searchBarVisible = keyHandler.needsKeyboardSearchBar(searchProvider).collectAsState().value
     AnimatedContent(
         searchBarVisible,

@@ -97,6 +97,7 @@ fun FocusRole.allowsFocusable() = when (this) {
     FocusRole.TEXT_FIELD_MULTI_LINE,
     FocusRole.MESSAGE_COMPOSER,
     FocusRole.COMMAND_BAR,
+    FocusRole.SEARCH_BAR_IDLE,
     FocusRole.SEARCH_BAR -> false
 }
 
@@ -118,6 +119,7 @@ fun FocusRole.preferFocusChildren() = when (this) {
     FocusRole.TEXT_FIELD_MULTI_LINE,
     FocusRole.MESSAGE_COMPOSER,
     FocusRole.COMMAND_BAR,
+    FocusRole.SEARCH_BAR_IDLE,
     FocusRole.SEARCH_BAR -> false
 }
 
