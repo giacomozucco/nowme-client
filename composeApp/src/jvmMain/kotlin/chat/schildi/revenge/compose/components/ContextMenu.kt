@@ -191,6 +191,7 @@ fun WithContextMenu(
     modifier: Modifier = Modifier,
     menuId: Uuid = focusId,
     parentMenuId: Uuid? = null,
+    header: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable (InteractionAction.ContextMenu?) -> Unit,
 ) {
     val keyHandler = LocalKeyboardActionHandler.current
@@ -207,6 +208,8 @@ fun WithContextMenu(
             )
         },
         popupContent = {
+            // NowMe: optional custom content above the entries (e.g. quick reactions)
+            header?.invoke(this)
             entries.forEach { entry ->
                 ContextMenuDropdownMenuItem(
                     entry = entry,

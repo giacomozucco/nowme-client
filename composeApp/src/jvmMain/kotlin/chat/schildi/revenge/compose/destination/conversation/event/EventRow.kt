@@ -1,5 +1,13 @@
 package chat.schildi.revenge.compose.destination.conversation.event
 
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.unit.dp
+import chat.schildi.revenge.compose.destination.conversation.event.reaction.QuickReactionBar
 import chat.schildi.revenge.media.AudioPlayback
 import chat.schildi.revenge.media.audioPlaybackTarget
 import androidx.compose.animation.animateColorAsState
@@ -84,6 +92,35 @@ fun EventRow(
     }
     val roomPermissions = viewModel.roomPermissions.collectAsState().value
     val currentThreadId = LocalThreadId.current
+    // NowMe: one-click reactions, on hover (mouse) and at the top of the long-press menu
+    val keyHandler = LocalKeyboardActionHandler.current
+    val canQuickReact = event.content is MessageContent && roomPermissions?.canSendReactions == true
+    val quickReactions = viewModel.quickReactions.collectAsState().value
+    val ownReactions = remember(event.reactions, viewModel.sessionId) {
+        event.reactions
+            .filter { reaction -> reaction.senders.any { it.senderId == viewModel.sessionId } }
+            .map { it.key }
+            .toSet()
+    }
+    val quickReactionBar: @Composable (Modifier, Boolean) -> Unit = { barModifier, elevated ->
+        QuickReactionBar(
+            emojis = quickReactions,
+            ownReactions = ownReactions,
+            onReact = { emoji ->
+                keyHandler.dismissContextMenu(focusId)
+                viewModel.toggleReaction(EventOrTransactionId.from(event.eventId, event.transactionId), emoji)
+            },
+            onMore = {
+                keyHandler.dismissContextMenu(focusId)
+                keyHandler.handleAction(focusId, Action.Event.ComposeReaction)
+            },
+            modifier = barModifier,
+            elevated = elevated,
+        )
+    }
+    val hoverSource = remember { MutableInteractionSource() }
+    val isHovered = hoverSource.collectIsHoveredAsState().value
+    val isTouch = keyHandler.lastPointerType.collectAsState().value == PointerType.Touch
     WithContextMenu(
         focusId,
         event.contextMenu(
@@ -93,73 +130,86 @@ fun EventRow(
             messageMetadata,
             currentThreadId,
         ),
+        header = if (canQuickReact) {{
+            quickReactionBar(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), false)
+        }} else null,
     ) { openContextMenu ->
-        Column(
-            modifier
-                .keyFocusable(
-                    FocusRole.LIST_ITEM,
-                    focusId,
-                    actionProvider = actionProvider(
-                        keyActions = eventRowKeyboardActionProvider(
-                            viewModel,
-                            event,
-                            messageMetadata,
-                            formatInteractionState,
+        Box(modifier.hoverable(hoverSource)) {
+            Column(
+                Modifier
+                    .keyFocusable(
+                        FocusRole.LIST_ITEM,
+                        focusId,
+                        actionProvider = actionProvider(
+                            keyActions = eventRowKeyboardActionProvider(
+                                viewModel,
+                                event,
+                                messageMetadata,
+                                formatInteractionState,
+                            ),
+                            primaryAction = eventClickAction(focusId, viewModel, currentActionContext(), event),
+                            secondaryAction = openContextMenu,
+                            copyActions = eventCopyActions(event, messageMetadata),
                         ),
-                        primaryAction = eventClickAction(focusId, viewModel, currentActionContext(), event),
-                        secondaryAction = openContextMenu,
-                        copyActions = eventCopyActions(event, messageMetadata),
-                    ),
-                )
-                .background(backgroundHighlightColor, Dimens.Conversation.messageBubbleShape)
-                .drawJumpTargetDecoration(enabled = highlight == EventHighlight.JUMP_TARGET)
-                .padding(horizontal = Dimens.windowPadding)
-        ) {
-            val threadInfo = event.threadInfo()
-            EventSwipeable(focusId, event.isOwn) { modifier ->
-                EventContentLayout(
-                    eventId = event.eventId,
-                    content = event.content,
-                    messageMetadata = messageMetadata,
-                    formatInteractionState = formatInteractionState,
-                    senderId = event.sender,
-                    senderProfile = event.senderProfile,
-                    isOwn = event.isOwn,
-                    timestamp = remember(event, timestampSettings) {
-                        event.timestampOverlayContent(timestampSettings)
-                    },
-                    isSameAsPreviousSender = isSameAsPreviousSender,
-                    inReplyTo = event.inReplyTo(),
-                    threadInfo = threadInfo,
+                    )
+                    .background(backgroundHighlightColor, Dimens.Conversation.messageBubbleShape)
+                    .drawJumpTargetDecoration(enabled = highlight == EventHighlight.JUMP_TARGET)
+                    .padding(horizontal = Dimens.windowPadding)
+            ) {
+                val threadInfo = event.threadInfo()
+                EventSwipeable(focusId, event.isOwn) { modifier ->
+                    EventContentLayout(
+                        eventId = event.eventId,
+                        content = event.content,
+                        messageMetadata = messageMetadata,
+                        formatInteractionState = formatInteractionState,
+                        senderId = event.sender,
+                        senderProfile = event.senderProfile,
+                        isOwn = event.isOwn,
+                        timestamp = remember(event, timestampSettings) {
+                            event.timestampOverlayContent(timestampSettings)
+                        },
+                        isSameAsPreviousSender = isSameAsPreviousSender,
+                        inReplyTo = event.inReplyTo(),
+                        threadInfo = threadInfo,
+                        roomMembersById = roomMembersById,
+                        timelineItemDebugInfoProvider = event.timelineItemDebugInfoProvider,
+                        modifier = modifier,
+                        audioPlayback = remember(event) {
+                            (event.content as? MessageContent)?.type
+                                ?.audioPlaybackTarget(viewModel.sessionId, viewModel.roomId, event.timestamp)
+                        },
+                    )
+                }
+                ReactionsRow(
+                    viewModel = viewModel,
+                    eventOrTransactionId = EventOrTransactionId.from(event.eventId, event.transactionId),
+                    reactions = event.reactions,
                     roomMembersById = roomMembersById,
-                    timelineItemDebugInfoProvider = event.timelineItemDebugInfoProvider,
-                    modifier = modifier,
-                    audioPlayback = remember(event) {
-                        (event.content as? MessageContent)?.type
-                            ?.audioPlaybackTarget(viewModel.sessionId, viewModel.roomId, event.timestamp)
-                    },
-                )
-            }
-            ReactionsRow(
-                viewModel = viewModel,
-                eventOrTransactionId = EventOrTransactionId.from(event.eventId, event.transactionId),
-                reactions = event.reactions,
-                roomMembersById = roomMembersById,
-                messageIsOwn = event.isOwn,
-            )
-            if (threadInfo is EventThreadInfo.ThreadRoot && event.eventId?.value != currentThreadId?.value) {
-                ThreadRootInfoRow(
-                    threadInfo = threadInfo,
-                    sessionId = viewModel.sessionId,
-                    roomId = viewModel.roomId,
-                    eventId = event.eventId,
                     messageIsOwn = event.isOwn,
                 )
+                if (threadInfo is EventThreadInfo.ThreadRoot && event.eventId?.value != currentThreadId?.value) {
+                    ThreadRootInfoRow(
+                        threadInfo = threadInfo,
+                        sessionId = viewModel.sessionId,
+                        roomId = viewModel.roomId,
+                        eventId = event.eventId,
+                        messageIsOwn = event.isOwn,
+                    )
+                }
+                ReadReceiptsRow(
+                    receipts = event.receipts,
+                    roomMembersById = roomMembersById,
+                )
             }
-            ReadReceiptsRow(
-                receipts = event.receipts,
-                roomMembersById = roomMembersById,
-            )
+            if (canQuickReact && isHovered && !isTouch && event.eventId != null) {
+                quickReactionBar(
+                    Modifier
+                        .align(if (event.isOwn) Alignment.TopStart else Alignment.TopEnd)
+                        .padding(horizontal = Dimens.windowPadding * 2),
+                    true,
+                )
+            }
         }
     }
 }

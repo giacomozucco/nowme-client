@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model.conversation
 
+import chat.schildi.revenge.compose.destination.conversation.event.reaction.quickReactionEmojis
 import androidx.compose.foundation.text.input.insert
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextRange
@@ -1121,6 +1122,11 @@ class ConversationViewModel(
             ?.getOrNull()
             .orEmpty()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    // NowMe: emoji of the one-click reaction bar, most used first
+    val quickReactions = recentEmojis.map { usages ->
+        quickReactionEmojis(usages.sortedByDescending { it.count }.map { it.emoji }).toImmutableList()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, quickReactionEmojis(emptyList()).toImmutableList())
 
     private val composerSuggestionsProvider = ComposerSuggestionsProvider(
         queryFlow = composerState,
