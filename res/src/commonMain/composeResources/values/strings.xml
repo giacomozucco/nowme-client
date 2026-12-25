@@ -860,4 +860,15 @@
     <string name="notification_channel_group_noisy_messages">Noisy chat messages</string>
     <string name="notification_channel_app_notices">App notices</string>
 
+    <!-- NowMe -->
+    <string name="nowme_search_messages_header">Messages</string>
+    <string name="nowme_search_chats_header">Chats</string>
+    <string name="nowme_search_recent_header">Recent searches</string>
+    <string name="nowme_search_recent_clear">Clear all</string>
+    <string name="nowme_search_recent_remove">Remove from recent searches</string>
+    <string name="nowme_search_load_more">More results</string>
+    <string name="nowme_search_messages_loading">Searching messages…</string>
+    <string name="nowme_search_messages_none">No messages found</string>
+    <string name="nowme_search_messages_unavailable">Message search is not available yet</string>
+
 </resources>

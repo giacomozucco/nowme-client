@@ -35,17 +35,21 @@ fun SearchBar(
     searchFocusContainer: Uuid?,
     modifier: Modifier = Modifier,
     showClearButton: Boolean = false,
+    alwaysVisible: Boolean = false,
 ) {
     val handler = LocalKeyboardActionHandler.current
     val isFocused = remember { mutableStateOf(false) }
     val searchValue = handler.globalSearchQuery.collectAsState("").value
+    // NowMe: an always visible field must not grab focus while no search is active
+    val searchActiveFlow = remember(handler, searchProvider) { handler.needsKeyboardSearchBar(searchProvider) }
+    val isActive = !alwaysVisible || searchActiveFlow.collectAsState().value
     val focusManager = LocalFocusManager.current
-    PlatformBackHandler(enabled = searchValue.isNotEmpty() || isFocused.value) {
+    PlatformBackHandler(enabled = (isActive && searchValue.isNotEmpty()) || isFocused.value) {
         handler.clearSearch()
         focusManager.clearFocus()
     }
     TextField(
-        value = searchValue,
+        value = if (isActive) searchValue else "",
         onValueChange = {
             handler.onSearchType(it, searchProvider, searchFocusContainer)
         },
@@ -59,9 +63,14 @@ fun SearchBar(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .onFocusChanged {
+                val gained = it.isFocused && !isFocused.value
                 isFocused.value = it.isFocused
+                if (gained && !isActive) {
+                    // Entering the field starts the search, so recent searches can show up
+                    handler.onSearchType("", searchProvider, searchFocusContainer)
+                }
             }
-            .keyFocusable(role = FocusRole.SEARCH_BAR),
+            .keyFocusable(role = if (isActive) FocusRole.SEARCH_BAR else FocusRole.SEARCH_BAR_IDLE),
         singleLine = true,
         keyboardActions = KeyboardActions {
             handler.onSearchEnter(searchProvider, searchFocusContainer)
@@ -70,7 +79,7 @@ fun SearchBar(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
         ),
-        trailingIcon = if (showClearButton) {{
+        trailingIcon = if (showClearButton && isActive) {{
             TopNavigationIcon(
                 Icons.Default.Clear,
                 stringResource(Res.string.action_clear_search)

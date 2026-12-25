@@ -23,7 +23,7 @@ fun InboxTopNavigation(
 ) {
     TopNavigation {
         val destinationState = LocalDestinationState.current
-        TopNavigationSearchOrTitle(title ?: stringResource(Res.string.app_title_short))
+        TopNavigationSearchOrTitle(title ?: stringResource(Res.string.app_title_short), alwaysShowSearchBar = true)
         if (destinationState != null) {
             TopNavigationIcon(
                 Icons.Default.Add,

@@ -10,12 +10,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 
+private const val MAX_RECENT_SEARCHES = 10
+
 @Serializable
 data class PersistentAppState(
     val sortedAccounts: List<String> = emptyList(),
     val lastInboxState: PersistentInboxState? = null,
     val mutedAccounts: List<String> = emptyList(),
     val seenInvites: List<PersistentScopedRoomKey>? = null,
+    /** NowMe: recent inbox searches, newest first. Kept only in this local file, never synced. */
+    val recentSearches: List<String>? = null,
 )
 
 @Serializable
@@ -72,6 +76,24 @@ data class AppStateStore(
 
     fun persistInboxState(state: PersistentInboxState) = update {
         it.copy(lastInboxState = state)
+    }
+
+    val recentSearches = config.map { it?.recentSearches.orEmpty() }
+
+    fun addRecentSearch(query: String) {
+        val trimmed = query.trim().takeIf { it.isNotEmpty() } ?: return
+        update {
+            val previous = it.recentSearches.orEmpty().filterNot { old -> old.equals(trimmed, ignoreCase = true) }
+            it.copy(recentSearches = (listOf(trimmed) + previous).take(MAX_RECENT_SEARCHES))
+        }
+    }
+
+    fun removeRecentSearch(query: String) = update {
+        it.copy(recentSearches = it.recentSearches.orEmpty() - query)
+    }
+
+    fun clearRecentSearches() = update {
+        it.copy(recentSearches = emptyList())
     }
 
     fun persistMutedAccounts(mutedAccounts: List<String>) = update {

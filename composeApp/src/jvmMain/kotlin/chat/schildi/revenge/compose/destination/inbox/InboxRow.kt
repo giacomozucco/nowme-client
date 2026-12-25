@@ -101,6 +101,7 @@ fun InboxRow(
     modifier: Modifier = Modifier,
     drafts: ImmutableList<ThreadId?>? = null,
     iconsOnly: Boolean = false,
+    onNavigate: (() -> Unit)? = null,
 ) {
     ComposeSessionScope(room.sessionId) {
         val focusId = rememberFocusId()
@@ -130,6 +131,7 @@ fun InboxRow(
                             copyActions = plainTextCopyAction { room.summary.info.name },
                         ) {
                             viewModel.consumePendingShareIntoDraft(actionContext, room.sessionId, room.summary.roomId)
+                            onNavigate?.invoke()
                             Destination.Conversation(
                                 room.sessionId,
                                 room.summary.roomId,

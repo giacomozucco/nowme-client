@@ -37,6 +37,7 @@ import chat.schildi.revenge.DefaultDestinationStateHolder
 import chat.schildi.revenge.DestinationStateHolder
 import chat.schildi.revenge.UiState
 import chat.schildi.revenge.compose.focus.FocusParent
+import chat.schildi.revenge.compose.search.GlobalSearchProvider
 import chat.schildi.revenge.compose.search.SearchProvider
 import chat.schildi.revenge.Destination
 import chat.schildi.revenge.DestinationState
@@ -218,6 +219,8 @@ enum class FocusRole(
     TEXT_FIELD_MULTI_LINE(consumesKeyWhitelist = AllowedTextFieldBindingKeys),
     MESSAGE_COMPOSER(autoRequestFocus = true, consumesKeyWhitelist = AllowedComposerTextFieldBindingKeys),
     SEARCH_BAR(autoRequestFocus = true), // Does not need to consume plain keys, key handler has a special mode for that
+    // NowMe: an always visible search field while no search is active; never grabs focus by itself
+    SEARCH_BAR_IDLE(consumesKeyWhitelist = AllowedSingleLineTextFieldBindingKeys),
     COMMAND_BAR(autoRequestFocus = true), // Does not need to consume plain keys, key handler has a special mode for that
 }
 
@@ -632,6 +635,18 @@ class KeyboardActionHandler(
         } else {
             focusByRole(role).orActionFailure("No focusable target for role $role")
         }
+    }
+
+    /** NowMe: focus the search bar belonging to [searchProvider], or any search bar. */
+    private fun focusSearchBarOf(searchProvider: SearchProvider): Boolean {
+        val target = focusableTargets.values.firstOrNull {
+            (it.role == FocusRole.SEARCH_BAR || it.role == FocusRole.SEARCH_BAR_IDLE) &&
+                it.actions?.searchProvider == searchProvider
+        } ?: return focusByRole(FocusRole.SEARCH_BAR)
+        scope.launch {
+            target.focusRequester.requestFocus()
+        }
+        return true
     }
 
     fun focusByRole(role: FocusRole): Boolean {
@@ -2068,7 +2083,19 @@ class KeyboardActionHandler(
         ): ActionResult {
             return when (action) {
                 Action.Global.Search -> {
-                    if (mode.value is KeyboardActionMode.Search) {
+                    // NowMe: when the inbox search field is on screen, Ctrl+K always goes there
+                    // (chats and messages on every account), even from a conversation pane.
+                    val globalSearchProvider = focusableTargets.values.firstNotNullOfOrNull {
+                        it.actions?.searchProvider as? GlobalSearchProvider
+                    }
+                    if (globalSearchProvider != null) {
+                        if (mode.value.asSearchMode()?.searchProvider != globalSearchProvider ||
+                            mode.value !is KeyboardActionMode.Search
+                        ) {
+                            handleSearchUpdate(null, globalSearchProvider, null, navigating = false) {}
+                        }
+                        focusSearchBarOf(globalSearchProvider).orActionInapplicable()
+                    } else if (mode.value is KeyboardActionMode.Search) {
                         // Search already active, just focus again
                         focusByRole(FocusRole.SEARCH_BAR).orActionInapplicable()
                     } else {
