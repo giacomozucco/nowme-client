@@ -1,5 +1,27 @@
 package chat.schildi.revenge.compose.destination.conversation.event.message
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
+import chat.schildi.revenge.media.AudioPlayback
+import chat.schildi.revenge.media.AudioPlaybackState
+import chat.schildi.revenge.media.AudioPlaybackTarget
+import chat.schildi.theme.scExposures
+import kotlin.time.Duration.Companion.milliseconds
+import shire.res.generated.resources.nowme_audio_pause
+import shire.res.generated.resources.nowme_audio_play
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +84,7 @@ fun AudioMessage(
     threadInfo: EventThreadInfo?,
     interactionState: MatrixFormatInteractionState?,
     modifier: Modifier = Modifier,
+    playback: AudioPlaybackTarget? = null,
 ) {
     AudioLikeMessage(
         source = audio.source,
@@ -76,6 +99,7 @@ fun AudioMessage(
         threadInfo = threadInfo,
         interactionState = interactionState,
         modifier = modifier,
+        playback = playback,
     )
 }
 
@@ -89,6 +113,7 @@ fun VoiceMessage(
     threadInfo: EventThreadInfo?,
     interactionState: MatrixFormatInteractionState?,
     modifier: Modifier = Modifier,
+    playback: AudioPlaybackTarget? = null,
 ) {
     AudioLikeMessage(
         source = voice.source,
@@ -103,6 +128,7 @@ fun VoiceMessage(
         threadInfo = threadInfo,
         interactionState = interactionState,
         modifier = modifier,
+        playback = playback,
     )
 }
 
@@ -120,6 +146,7 @@ fun AudioLikeMessage(
     threadInfo: EventThreadInfo?,
     interactionState: MatrixFormatInteractionState?,
     modifier: Modifier = Modifier,
+    playback: AudioPlaybackTarget? = null,
 ) {
     val density = LocalDensity.current
     val captionLayoutResult = remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -154,6 +181,7 @@ fun AudioLikeMessage(
             interactionState = interactionState,
             filename = filename,
             type = type,
+            playback = playback,
             onDurationMeasure = { durationWidth.value = density.run { it.size.width.toDp() } }
         ) {
             captionLayoutResult.value = it
@@ -170,19 +198,28 @@ fun ColumnScope.AudioLikeMessageContent(
     interactionState: MatrixFormatInteractionState?,
     filename: String,
     type: FileMessageRenderType,
+    playback: AudioPlaybackTarget? = null,
     onDurationMeasure: (LayoutCoordinates) -> Unit = {},
     onCaptionTextLayout: (TextLayoutResult?) -> Unit = {},
 ) {
     val waveform = details?.waveform
+    // NowMe: in-app player (play/pause, progress on the waveform, tap to seek)
+    val playbackTarget = playback?.takeIf { AudioPlayback.isSupported }
+    val playbackState = AudioPlayback.state.collectAsState().value
+        ?.takeIf { playbackTarget != null && it.key == playbackTarget.key }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Dimens.horizontalArrangement) {
-        Icon(
-            type.icon,
-            null,
-            modifier = Modifier
-                .size(Dimens.Conversation.fileIconSize)
-                .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
-                .padding(Dimens.Conversation.messageBubbleInnerPadding)
-        )
+        if (playbackTarget != null) {
+            AudioPlayPauseButton(playbackTarget, playbackState)
+        } else {
+            Icon(
+                type.icon,
+                null,
+                modifier = Modifier
+                    .size(Dimens.Conversation.fileIconSize)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                    .padding(Dimens.Conversation.messageBubbleInnerPadding)
+            )
+        }
         var canvasSize by remember { mutableStateOf(DpSize(0.dp, 0.dp)) }
         var canvasSizePx by remember { mutableStateOf(Size(0f, 0f)) }
         if (!waveform.isNullOrEmpty()) {
@@ -196,12 +233,30 @@ fun ColumnScope.AudioLikeMessageContent(
                     waveform.normalisedWaveform(amplitudeDisplayCount)
                 }
             }
-            val brush = SolidColor(MaterialTheme.colorScheme.onSurface)
+            val progress = playbackState?.progress
+            val brush = SolidColor(
+                if (progress != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+            )
+            val playedBrush = SolidColor(MaterialTheme.scExposures.accentColor)
+            val waveformStepPx = with(LocalDensity.current) {
+                (Dimens.Conversation.AudioWaveform.lineWidth + Dimens.Conversation.AudioWaveform.linePadding).toPx()
+            }
             Canvas(
                 modifier = Modifier
                     .height(32.dp)
                     .widthIn(max = Dimens.Conversation.AudioWaveform.maxWidth(waveform.size))
-                    .weight(1f),
+                    .weight(1f)
+                    .thenIf(playbackTarget != null) {
+                        pointerInput(playbackTarget, normalizedWaveformData.size) {
+                            detectTapGestures { offset ->
+                                val drawnWidth = (normalizedWaveformData.size * waveformStepPx)
+                                    .coerceAtMost(size.width.toFloat())
+                                if (playbackTarget != null && drawnWidth > 0f) {
+                                    AudioPlayback.seek(playbackTarget, offset.x / drawnWidth)
+                                }
+                            }
+                        }
+                    },
             ) {
                 canvasSize = size.toDpSize()
                 canvasSizePx = size
@@ -210,6 +265,16 @@ fun ColumnScope.AudioLikeMessageContent(
                     canvasSizePx = canvasSizePx,
                     brush = brush,
                 )
+                if (progress != null) {
+                    val drawnWidth = (normalizedWaveformData.size * waveformStepPx).coerceAtMost(size.width)
+                    clipRect(right = drawnWidth * progress) {
+                        drawWaveform(
+                            waveformData = normalizedWaveformData,
+                            canvasSizePx = canvasSizePx,
+                            brush = playedBrush,
+                        )
+                    }
+                }
             }
         } else {
             val renderedFilename = filename.takeIf(String::isNotBlank)
@@ -228,7 +293,10 @@ fun ColumnScope.AudioLikeMessageContent(
                 maxLines = 1,
             )
         }
-        info?.duration?.let { duration ->
+        val shownDuration = playbackState?.takeIf { it.isPlaying || it.positionMs > 0 }?.positionMs?.milliseconds
+            ?: info?.duration
+            ?: playbackState?.durationMs?.milliseconds
+        shownDuration?.let { duration ->
             Text(
                 remember(duration) { DurationFormat.formatMediaDuration(duration) },
                 modifier = Modifier
@@ -238,6 +306,10 @@ fun ColumnScope.AudioLikeMessageContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+    // Without a waveform (plain audio files), progress and seeking use a thin bar under the row
+    if (playbackTarget != null && waveform.isNullOrEmpty() && playbackState?.progress != null) {
+        AudioSeekBar(playbackTarget, playbackState.progress ?: 0f)
     }
     if (messageMetadata?.preFormattedContent != null) {
         TextLikeMessageContent(
@@ -251,5 +323,58 @@ fun ColumnScope.AudioLikeMessageContent(
         LaunchedEffect(Unit) {
             onCaptionTextLayout(null)
         }
+    }
+}
+
+@Composable
+private fun AudioPlayPauseButton(target: AudioPlaybackTarget, state: AudioPlaybackState?) {
+    val description = stringResource(
+        if (state?.isPlaying == true) Res.string.nowme_audio_pause else Res.string.nowme_audio_play
+    )
+    Box(
+        modifier = Modifier
+            .size(Dimens.Conversation.fileIconSize)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+            .clickable { AudioPlayback.toggle(target) },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (state?.isLoading == true) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(Dimens.Conversation.fileIconSize / 2),
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Icon(
+                when {
+                    state?.failed == true -> Icons.Default.ErrorOutline
+                    state?.isPlaying == true -> Icons.Default.Pause
+                    else -> Icons.Default.PlayArrow
+                },
+                description,
+                modifier = Modifier.padding(Dimens.Conversation.messageBubbleInnerPadding),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AudioSeekBar(target: AudioPlaybackTarget, progress: Float) {
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val playedColor = MaterialTheme.scExposures.accentColor
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(16.dp)
+            .pointerInput(target) {
+                detectTapGestures { offset ->
+                    if (size.width > 0) AudioPlayback.seek(target, offset.x / size.width)
+                }
+            },
+    ) {
+        val barHeight = 4.dp.toPx()
+        val top = (size.height - barHeight) / 2
+        drawRoundRect(trackColor, topLeft = Offset(0f, top), size = Size(size.width, barHeight), cornerRadius = CornerRadius(barHeight / 2))
+        drawRoundRect(playedColor, topLeft = Offset(0f, top), size = Size(size.width * progress, barHeight), cornerRadius = CornerRadius(barHeight / 2))
     }
 }

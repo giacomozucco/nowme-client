@@ -1,5 +1,7 @@
 package chat.schildi.revenge.compose.destination.conversation.event
 
+import chat.schildi.revenge.media.AudioPlayback
+import chat.schildi.revenge.media.audioPlaybackTarget
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -132,6 +134,10 @@ fun EventRow(
                     roomMembersById = roomMembersById,
                     timelineItemDebugInfoProvider = event.timelineItemDebugInfoProvider,
                     modifier = modifier,
+                    audioPlayback = remember(event) {
+                        (event.content as? MessageContent)?.type
+                            ?.audioPlaybackTarget(viewModel.sessionId, viewModel.roomId, event.timestamp)
+                    },
                 )
             }
             ReactionsRow(
@@ -197,6 +203,14 @@ private fun eventClickAction(
         }
         when (val content = event.content) {
             is MessageContent -> {
+                // NowMe: audio and voice messages play inside the app
+                val audioTarget = content.type.audioPlaybackTarget(viewModel.sessionId, viewModel.roomId, event.timestamp)
+                if (audioTarget != null && AudioPlayback.isSupported) {
+                    return@remember InteractionAction.Invoke {
+                        AudioPlayback.toggle(audioTarget)
+                        true
+                    }
+                }
                 when (val type = content.type) {
                     is MessageTypeWithAttachment -> if (mediaPolicy != null && !mediaPolicy.shouldShow(event.eventId)) {
                         InteractionAction.HandleAction(focusId, Action.Event.RevealMedia)

@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.conversation.event
 
+import chat.schildi.revenge.media.AudioPlaybackTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -93,6 +94,7 @@ fun EventContentLayout(
     modifier: Modifier = Modifier,
     formatInteractionState: MatrixFormatInteractionState? = null,
     timelineItemDebugInfoProvider: TimelineItemDebugInfoProvider? = null,
+    audioPlayback: AudioPlaybackTarget? = null,
 ) {
     @Composable
     fun EventMessageLayout(messageContent: @Composable () -> Unit) {
@@ -185,7 +187,7 @@ fun EventContentLayout(
                         LocationMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo)
                     }
                     is AudioMessageType -> {
-                        AudioMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
+                        AudioMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState, playback = audioPlayback)
                     }
                     is FileMessageType -> {
                         FileMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
@@ -194,7 +196,7 @@ fun EventContentLayout(
                         VideoMessage(eventId, contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
                     }
                     is VoiceMessageType -> {
-                        VoiceMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
+                        VoiceMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState, playback = audioPlayback)
                     }
                     is GalleryMessageType -> {
                         // TODO
