@@ -111,6 +111,7 @@ fun InboxScreen(
     val searchQuery = LocalKeyboardActionHandler.current.searchQueryForDestination(viewModel)
     val accounts = viewModel.accounts.collectAsState().value
     val accountsSorted = viewModel.accountsSorted.collectAsState().value
+    val selectorAccounts = accountsSorted?.takeIf { it.size > 1 || it.singleOrNull()?.hasSyncProblem() == true }
     val accountUnreadCounts = viewModel.accountUnreadCounts.collectAsState().value
     val spaceSelection = viewModel.spaceSelection.collectAsState().value
     val spaces = viewModel.spaces.collectAsState().value?.filterByVisible(
@@ -165,10 +166,10 @@ fun InboxScreen(
                 }
 
                 // Observe which rooms are visible in the list so subscribe to room list updates
-                LaunchedEffect(listState, rooms, accountsSorted) {
+                LaunchedEffect(listState, rooms, selectorAccounts) {
                     snapshotFlow {
                         // Adjust for header account selector offset
-                        val roomsOffset = if (!reverse && !accountsSorted.isNullOrEmpty()) 1 else 0
+                        val roomsOffset = if (!reverse && selectorAccounts != null) 1 else 0
                         listState.layoutInfo.visibleItemsInfo.map { it.index - roomsOffset }
                     }
                         .debounce(200)
@@ -179,10 +180,10 @@ fun InboxScreen(
                 }
                 var pending by remember(listState) { mutableStateOf(false) }
                 if (reverse && !rooms.isNullOrEmpty()) {
-                    if (!accountsSorted.isNullOrEmpty()) {
+                    if (selectorAccounts != null) {
                         AccountSelectorRow(
                             viewModel = viewModel,
-                            accounts = accountsSorted,
+                            accounts = selectorAccounts,
                             unreadCounts = accountUnreadCounts,
                             modifier = Modifier.padding(vertical = Dimens.listPadding),
                         )
@@ -224,10 +225,10 @@ fun InboxScreen(
                 ) {
                     if (rooms.isNullOrEmpty()) {
                         Column(contentModifier.fillMaxSize()) {
-                            if (!accountsSorted.isNullOrEmpty()) {
+                            if (selectorAccounts != null) {
                                 AccountSelectorRow(
                                     viewModel = viewModel,
-                                    accounts = accountsSorted,
+                                    accounts = selectorAccounts,
                                     unreadCounts = accountUnreadCounts,
                                     modifier = Modifier.padding(vertical = Dimens.listPadding),
                                 )
@@ -285,11 +286,11 @@ fun InboxScreen(
                                 .only(WindowInsetsSides.Bottom)
                                 .asPaddingValues() + extraContentPadding
                         ) {
-                            if (!reverse && !accountsSorted.isNullOrEmpty()) {
+                            if (!reverse && selectorAccounts != null) {
                                 item {
                                     AccountSelectorRow(
                                         viewModel = viewModel,
-                                        accounts = accountsSorted,
+                                        accounts = selectorAccounts,
                                         unreadCounts = accountUnreadCounts,
                                         modifier = Modifier.padding(vertical = Dimens.listPadding),
                                     )

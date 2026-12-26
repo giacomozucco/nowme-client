@@ -78,6 +78,11 @@ import shire.res.generated.resources.verification_status_not_verified
 import shire.res.generated.resources.verified_off_24px
 import kotlin.math.max
 
+internal fun InboxAccount.hasSyncProblem() = when (syncState) {
+    SyncState.Error, SyncState.Terminated, SyncState.Offline -> true
+    SyncState.Idle, SyncState.Running -> false
+}
+
 @Composable
 fun AccountSelectorRow(
     viewModel: InboxViewModel,
@@ -85,6 +90,14 @@ fun AccountSelectorRow(
     unreadCounts: ImmutableMap<SessionId, SpaceAggregationDataSource.SpaceUnreadCounts>,
     modifier: Modifier = Modifier,
 ) {
+    accounts.singleOrNull()?.let { account ->
+        if (account.hasSyncProblem()) {
+            androidx.compose.foundation.layout.Box(modifier) {
+                SyncIndicator(account, problemOnly = true)
+            }
+        }
+        return
+    }
     LazyRow(
         modifier,
         horizontalArrangement = Dimens.horizontalArrangement,
@@ -225,40 +238,7 @@ fun AccountButton(
                         contentDescription = account.sessionId.value,
                     )
                 }
-                val icon = if (account.isHidden && !account.isSelected)
-                    Icons.Default.VisibilityOff
-                else when (account.syncState) {
-                    SyncState.Error -> Icons.Default.Error
-                    SyncState.Idle -> Icons.Default.CheckCircleOutline
-                    SyncState.Running -> Icons.Default.Sync
-                    SyncState.Terminated -> Icons.Default.Stop
-                    SyncState.Offline -> Icons.Default.CloudOff
-                }
-                AnimatedContent(icon) { icon ->
-                    val hint = when (account.syncState) {
-                        SyncState.Error -> stringResource(Res.string.hint_sync_state_error)
-                        SyncState.Idle -> stringResource(Res.string.hint_sync_state_idle)
-                        SyncState.Running -> stringResource(Res.string.hint_sync_state_running)
-                        SyncState.Terminated -> stringResource(Res.string.hint_sync_state_terminated)
-                        SyncState.Offline -> stringResource(Res.string.hint_sync_state_offline)
-                    }
-                    val renderAsError = when (account.syncState) {
-                        SyncState.Terminated,
-                        SyncState.Offline,
-                        SyncState.Error -> !account.shouldHideErrors
-
-                        else -> false
-                    }
-                    Icon(
-                        icon,
-                        hint,
-                        Modifier.size(16.dp),
-                        tint = if (renderAsError)
-                            MaterialTheme.colorScheme.error
-                        else
-                            MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                SyncIndicator(account)
                 if (ScPrefs.SHOW_DEV_INFOS.value()) {
                     val roomListState = when (account.roomListState) {
                         RoomListService.State.Error -> stringResource(Res.string.hint_sync_state_error)
@@ -284,15 +264,46 @@ fun AccountButton(
                             MaterialTheme.colorScheme.error,
                     )
                 }
-                if (account.sessionVerifiedStatus?.isVerified() != true && !account.shouldHideErrors) {
-                    Icon(
-                        painterResource(Res.drawable.verified_off_24px),
-                        stringResource(Res.string.verification_status_not_verified),
-                        Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.error,
-                    )
-                }
             }
         }
+    }
+}
+
+
+@Composable
+private fun SyncIndicator(account: InboxAccount, problemOnly: Boolean = false) {
+    val icon = if (!problemOnly && account.isHidden && !account.isSelected)
+        Icons.Default.VisibilityOff
+    else when (account.syncState) {
+        SyncState.Error -> Icons.Default.Error
+        SyncState.Idle -> Icons.Default.CheckCircleOutline
+        SyncState.Running -> Icons.Default.Sync
+        SyncState.Terminated -> Icons.Default.Stop
+        SyncState.Offline -> Icons.Default.CloudOff
+    }
+    AnimatedContent(icon) { icon ->
+        val hint = when (account.syncState) {
+            SyncState.Error -> stringResource(Res.string.hint_sync_state_error)
+            SyncState.Idle -> stringResource(Res.string.hint_sync_state_idle)
+            SyncState.Running -> stringResource(Res.string.hint_sync_state_running)
+            SyncState.Terminated -> stringResource(Res.string.hint_sync_state_terminated)
+            SyncState.Offline -> stringResource(Res.string.hint_sync_state_offline)
+        }
+        val renderAsError = when (account.syncState) {
+            SyncState.Terminated,
+            SyncState.Offline,
+            SyncState.Error -> problemOnly || !account.shouldHideErrors
+
+            else -> false
+        }
+        Icon(
+            icon,
+            hint,
+            Modifier.size(16.dp),
+            tint = if (renderAsError)
+                MaterialTheme.colorScheme.error
+            else
+                MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
