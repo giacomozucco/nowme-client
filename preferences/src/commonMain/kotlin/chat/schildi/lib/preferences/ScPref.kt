@@ -172,7 +172,6 @@ data class ScFloatPref(
     override fun autoSuggestionValues() = emptyList<String>()
 }
 
-/*
 data class ScStringPref(
     override val sKey: String,
     override val defaultValue: String,
@@ -186,7 +185,7 @@ data class ScStringPref(
     override val key = stringPreferencesKey(sKey)
     override fun ensureType(value: Any?): String? {
         if (value !is String?) {
-            Logger.withTag("ScStringPref").e("Parse string failed of $sKey for ${value?.javaClass?.simpleName}")
+            Logger.withTag("ScStringPref").e("Parse string failed of $sKey for ${value::class.simpleName}")
             return null
         }
         return value
@@ -194,7 +193,6 @@ data class ScStringPref(
     override fun parseType(value: String) = value
     override fun autoSuggestionValues() = emptyList<String>()
 }
- */
 
 data class ScListPrefEntry<T>(
     val value: T,

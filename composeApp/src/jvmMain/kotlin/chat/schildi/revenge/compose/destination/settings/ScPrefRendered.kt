@@ -141,6 +141,7 @@ fun <T>ScPref<T>.AutoRendered() {
         is ScBoolPref -> Rendered()
         is ScFloatPref -> Rendered()
         is ScIntPref -> Rendered()
+        is chat.schildi.lib.preferences.ScStringPref -> RenderedWithTextField()
         is ScStringListPref -> Rendered()
     }
 }

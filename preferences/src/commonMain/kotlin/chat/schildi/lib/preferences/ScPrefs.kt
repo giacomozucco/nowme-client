@@ -215,6 +215,7 @@ import shire.res.generated.resources.pref_only_mark_read_when_fully_read_summary
 import shire.res.generated.resources.pref_only_mark_read_when_fully_read_title
 import shire.res.generated.resources.pref_open_at_unread_summary
 import shire.res.generated.resources.pref_open_at_unread_title
+import shire.res.generated.resources.assistant_room
 import shire.res.generated.resources.pref_pin_invites
 import shire.res.generated.resources.pref_pin_invites_summary
 import shire.res.generated.resources.pref_push_notifications_summary
@@ -489,6 +490,7 @@ object ScPrefs {
     val URL_PREVIEWS_IN_E2EE_ROOMS = ScBoolPref("URL_PREVIEWS_IN_E2EE_ROOMS", false, Res.string.pref_url_previews_in_e2ee_rooms_title, Res.string.pref_url_previews_in_e2ee_rooms_summary, dependencies = URL_PREVIEWS.asDependencies(), disabledValue = false)
     val URL_PREVIEWS_REQUIRE_EXPLICIT_LINKS = ScBoolPref("URL_PREVIEWS_REQUIRE_EXPLICIT_LINKS", true, Res.string.pref_url_previews_require_explicit_links_title, Res.string.pref_url_previews_require_explicit_links_summary, dependencies = URL_PREVIEWS.asDependencies(), disabledValue = null)
     val FLOATING_DATE = ScBoolPref("FLOATING_DATE", true, Res.string.pref_floating_date_title, Res.string.pref_floating_date_summary)
+    val ASSISTANT_ROOM = ScStringPref("ASSISTANT_ROOM", "!gOhTcdp8-z4jrhq8qo3MnIqQGks_0Wr4SVDGAP5cSjc", Res.string.assistant_room)
     val OPEN_AT_UNREAD = ScBoolPref("OPEN_AT_UNREAD", false, Res.string.pref_open_at_unread_title, Res.string.pref_open_at_unread_summary)
     val FORCE_OPEN_AT_UNREAD = ScBoolPref("FORCE_OPEN_AT_UNREAD", false, Res.string.pref_force_open_at_unread_title, Res.string.pref_force_open_at_unread_summary, dependencies = OPEN_AT_UNREAD.asDependencies())
     val SEND_JUMPS_TO_BOTTOM = ScBoolPref("SEND_JUMPS_TO_BOTTOM", true, Res.string.pref_send_jumps_to_bottom_title, Res.string.pref_send_jumps_to_bottom_summary)
@@ -639,6 +641,7 @@ object ScPrefs {
     val rootPrefsAllPlatforms = ScPrefScreen("ROOT", Res.string.hint_settings, null, listOf<AbstractScPref>(
         ScPrefScreen("GENERAL", Res.string.pref_category_general, Res.string.pref_category_general_summary, listOf(
             LOCALE,
+            ASSISTANT_ROOM,
             CLOSE_TO_TRAY,
             ScPrefCategory("UI_SCALE", Res.string.pref_category_scale, null, listOf(
                 RENDER_SCALE,
