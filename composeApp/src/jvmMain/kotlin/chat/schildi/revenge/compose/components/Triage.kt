@@ -28,6 +28,7 @@ import chat.schildi.revenge.UiState
 import chat.schildi.revenge.actions.ActionResult
 import chat.schildi.revenge.model.ScopedRoomId
 import chat.schildi.revenge.model.setImportant
+import chat.schildi.revenge.model.NormalUndo
 import chat.schildi.revenge.preferences.value
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.room.RoomInfo
@@ -42,9 +43,9 @@ import kotlin.math.roundToInt
 internal val speechFallback = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 internal val feedback = MutableSharedFlow<Pair<Boolean, Boolean>>(extraBufferCapacity = 4)
 
-private val madeNormal = MutableSharedFlow<Pair<ScopedRoomId, Long>>(extraBufferCapacity = 4)
+private val madeNormal = MutableSharedFlow<Pair<ScopedRoomId, NormalUndo>>(extraBufferCapacity = 4)
 
-private suspend fun updateImportance(key: ScopedRoomId, important: Boolean, expected: Long? = null): Boolean {
+private suspend fun updateImportance(key: ScopedRoomId, important: Boolean, expected: NormalUndo? = null): Boolean {
     val success = UiState.currentClientFor(key.sessionId)?.getRoom(key.roomId)?.use {
         it.setImportant(important, expected) { version ->
             if (!important) madeNormal.tryEmit(key to version)

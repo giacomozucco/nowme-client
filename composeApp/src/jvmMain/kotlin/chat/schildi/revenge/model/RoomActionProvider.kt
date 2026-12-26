@@ -17,6 +17,8 @@ import chat.schildi.revenge.actions.toActionResult
 import chat.schildi.resources.StringResourceHolder
 import chat.schildi.resources.toStringHolder
 import chat.schildi.revenge.UiState
+import chat.schildi.lib.preferences.ScPrefs
+import chat.schildi.revenge.preferences.RevengePrefs
 import chat.schildi.revenge.config.keybindings.Action
 import chat.schildi.revenge.config.keybindings.ActionArgumentPrimitive
 import chat.schildi.revenge.config.keybindings.ActionRoomNotificationSetting
@@ -570,34 +572,79 @@ private class RoomTransition {
 
 private val transitions = java.util.concurrent.ConcurrentHashMap<ScopedRoomId, RoomTransition>()
 
+internal data class NormalUndo(
+    val version: Long,
+    val favorite: Boolean,
+    val unread: Boolean,
+    val mark: NormalMark?,
+    val written: NormalMark,
+)
+
 internal suspend fun BaseRoom.setImportant(
-    value: Boolean?, expected: Long? = null, committed: (Long) -> Unit = {},
-) = transition(true, value, expected, committed)
+    value: Boolean?, undo: NormalUndo? = null, committed: (NormalUndo) -> Unit = {},
+) = transition(true, value, undo, committed)
 
 internal suspend fun BaseRoom.setArchived(value: Boolean?) = transition(false, value, null) {}
 
 private suspend fun BaseRoom.transition(
-    favorite: Boolean, requested: Boolean?, expected: Long?, committed: (Long) -> Unit,
+    favorite: Boolean, requested: Boolean?, undo: NormalUndo?, committed: (NormalUndo) -> Unit,
 ): Result<Unit> {
-    val state = transitions.computeIfAbsent(ScopedRoomId(sessionId, roomId)) { RoomTransition() }
+    val key = ScopedRoomId(sessionId, roomId)
+    val state = transitions.computeIfAbsent(key) { RoomTransition() }
     return state.mutex.withLock {
         val before = info()
-        if (expected != null && (state.version != expected || before.isFavorite || before.isLowPriority)) {
+        val client = UiState.currentClientFor(sessionId)
+            ?: return@withLock Result.failure(IllegalStateException("Client not ready"))
+        val old = client.normalMark(key).getOrElse { return@withLock Result.failure(it) }
+        if (undo != null && (state.version != undo.version || before.isFavorite ||
+                before.isLowPriority || before.isMarkedUnread || old != undo.written)) {
             return@withLock Result.success(Unit)
         }
-        val value = requested ?: !(if (favorite) before.isFavorite else before.isLowPriority)
+        val room = RevengeRoomListDataSource.cachedRoom(sessionId, roomId)
+        val value = undo?.favorite ?: requested ?: if (favorite) {
+            !(room?.isImportant(RevengePrefs.getCachedOrDefaultValue(ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS))
+                ?: before.isFavorite)
+        } else !before.isLowPriority
+        val normal = favorite && !value && undo == null
+        val mark = when {
+            undo != null -> undo.mark
+            normal -> {
+                val latest = client.roomListService.allRooms.summaries.replayCache.lastOrNull()
+                    ?.firstOrNull { it.roomId == roomId } ?: room?.summary
+                    ?: return@withLock Result.failure(IllegalStateException("Room summary unavailable"))
+                NormalMark(client.latestId(key), latest.latestEventTimestamp ?: 0L)
+            }
+            value -> null
+            else -> old
+        }
+        val unread = undo?.unread ?: if (normal) false else before.isMarkedUnread
         val clearOther = value && (if (favorite) before.isLowPriority else before.isFavorite)
         suspend fun other(flag: Boolean) = if (favorite) setIsLowPriority(flag) else setIsFavorite(flag)
-        if (clearOther) other(false).onFailure { return@withLock Result.failure(it) }
+        client.writeMark(key, old, mark).onFailure { return@withLock Result.failure(it) }
+        var changedUnread = false
+        var cleared = false
         var success = false
         try {
+            if (unread != before.isMarkedUnread) {
+                setUnreadFlag(unread).onFailure { return@withLock Result.failure(it) }
+                changedUnread = true
+            }
+            if (clearOther) {
+                other(false).onFailure { return@withLock Result.failure(it) }
+                cleared = true
+            }
             val result = if (favorite) setIsFavorite(value) else setIsLowPriority(value)
             success = result.isSuccess
-            if (success) committed(++state.version)
+            if (success) {
+                state.version++
+                if (normal) committed(NormalUndo(state.version, before.isFavorite, before.isMarkedUnread, old, checkNotNull(mark)))
+            }
             result
         } finally {
-            if (!success && clearOther) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                other(true)
+            if (!success) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                if (cleared) other(true)
+                if (changedUnread) setUnreadFlag(before.isMarkedUnread)
+                client.writeMark(key, mark, old)
             }
         }
     }
