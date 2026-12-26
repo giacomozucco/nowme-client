@@ -13,4 +13,6 @@
     <string name="voice_cancel">Cancel</string>
     <string name="voice_en">Also in English: %1$s</string>
     <string name="voice_it">Also in Italian: %1$s</string>
+    <string name="speech_fallback">Voice server unavailable. Using the phone’s voice.</string>
+    <string name="speech_warn">Send message text and your Matrix access token to this server? Only proceed if you trust it with your account.</string>
 </resources>

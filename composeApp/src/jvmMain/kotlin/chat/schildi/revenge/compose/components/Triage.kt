@@ -38,11 +38,16 @@ import shire.res.generated.resources.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+internal val speechFallback = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 internal val feedback = MutableSharedFlow<Pair<Boolean, Boolean>>(extraBufferCapacity = 4)
 
 @Composable
 fun TriageFeedback(conversation: Boolean) {
     val host = remember { SnackbarHostState() }
+    val fallback = stringResource(Res.string.speech_fallback)
+    if (conversation) LaunchedEffect(fallback) {
+        speechFallback.collect { host.showSnackbar(fallback, duration = SnackbarDuration.Short) }
+    }
     val ok = stringResource(Res.string.triage_ok)
     val error = stringResource(Res.string.triage_error)
     LaunchedEffect(conversation, ok, error) {

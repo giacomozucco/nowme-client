@@ -90,7 +90,7 @@ fun EventTimelineItem.contextMenu(
 ): ImmutableList<ContextMenuEntry> {
     val messageContent = content as? MessageContent
     val pollContent = content as? PollContent
-    val speech = rememberSpeech()
+    val speech = rememberSpeech(sessionId)
     val spokenText = when (val type = messageContent?.type) {
         is io.element.android.libraries.matrix.api.timeline.item.event.TextLikeMessageType -> type.body
         is MessageTypeWithAttachment -> type.caption
@@ -114,7 +114,7 @@ fun EventTimelineItem.contextMenu(
         },
         if (speech != null && !spokenText.isNullOrBlank()) chat.schildi.revenge.compose.components.ContextMenuCallbackEntry(
             Res.string.read_aloud.toStringHolder(), action = {
-                speech(spokenText)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { speech(spokenText) }
                 chat.schildi.revenge.actions.ActionResult.Success()
             }
         ) else null,
@@ -306,4 +306,4 @@ private fun eventDevToolsOptions(
 }
 
 @Composable
-internal expect fun rememberSpeech(): ((String) -> Unit)?
+internal expect fun rememberSpeech(session: SessionId): ((String) -> Unit)?

@@ -13,4 +13,6 @@
     <string name="voice_cancel">Annulla</string>
     <string name="voice_en">Anche in inglese: %1$s</string>
     <string name="voice_it">Anche in italiano: %1$s</string>
+    <string name="speech_fallback">Server vocale non disponibile. Uso la voce del telefono.</string>
+    <string name="speech_warn">Inviare il testo e il token di accesso Matrix a questo server? Procedi solo se gli affideresti il tuo account.</string>
 </resources>
