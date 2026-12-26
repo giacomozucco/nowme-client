@@ -327,7 +327,7 @@ class InboxViewModel(
         // Only filter by spaces if search term is empty
         if (searchTerm.isNullOrBlank()) {
             val networkRooms = selectedSpace?.applyFilter(rooms, seenRoomInvites) ?: rooms
-            val important = networkRooms.filter { state.due(it) || (!state.active(it) && it.isImportant(clientCounts)) }
+            val important = networkRooms.filter { !state.active(it) && it.isImportant(clientCounts) }
             RoomListState(
                 importantCount = important.size,
                 rooms = when (view) {

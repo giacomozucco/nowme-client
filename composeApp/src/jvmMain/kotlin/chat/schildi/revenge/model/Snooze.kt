@@ -47,7 +47,13 @@ private suspend fun handleSnooze(key: ScopedRoomId, deadline: Long) = changes.wi
     val handled = store.config.filterNotNull().first().handledSnoozes.firstOrNull {
         it.room.map() == key && it.until == deadline
     }
-    if (handled?.fullyRead == true || deadline <= System.currentTimeMillis()) return@withLock
+    if (deadline <= System.currentTimeMillis()) {
+        client.getJoinedRoom(key.roomId)?.use { room ->
+            if (room.setUnreadFlag(true).isSuccess) client.writeSnooze(key.roomId, null)
+        }
+        return@withLock
+    }
+    if (handled?.fullyRead == true) return@withLock
     client.getJoinedRoom(key.roomId)?.use { room ->
         if (handled == null) {
             if (room.markAsRead(ReceiptType.READ_PRIVATE).isFailure) return@withLock
@@ -59,15 +65,8 @@ private suspend fun handleSnooze(key: ScopedRoomId, deadline: Long) = changes.wi
     }
 }
 
-suspend fun MatrixClient.clearExpired(id: RoomId) {
-    val pending = writes.value[ScopedRoomId(sessionId, id)]
-    val deadline = (if (pending != null) pending.until else until(id).getOrNull()) ?: return
-    if (deadline <= System.currentTimeMillis()) snooze(id, null)
-}
-
 data class Snoozes(val deadlines: Map<ScopedRoomId, Long>, val now: Long) {
     fun active(room: ScopedRoomSummary) = (deadlines[room.key] ?: 0) > now
-    fun due(room: ScopedRoomSummary) = deadlines[room.key]?.let { it <= now } == true
 }
 
 // Poll only local account data. Wake separately at deadlines, even without a sync.
