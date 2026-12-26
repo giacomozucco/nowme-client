@@ -112,6 +112,9 @@ sealed interface Destination {
         val allowRoomTypeBasedReNavigation: Boolean = false,
         val preferOpenAtUnread: Boolean? = null,
     ) : WithRoom {
+        @Transient
+        val openedAtNanos = System.nanoTime()
+
         val preferDetailsPane = when (timelineParams) {
             null,
             is CreateTimelineParams.Focused -> false

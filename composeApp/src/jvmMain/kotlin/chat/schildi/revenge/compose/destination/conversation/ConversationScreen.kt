@@ -393,6 +393,20 @@ fun ConversationScreen(
                         timelineItems.reversed().toPersistentList()
                     }
 
+                    var measured by remember(destination) { mutableStateOf(false) }
+                    if (!measured) {
+                        LaunchedEffect(listState, renderedItems) {
+                            snapshotFlow {
+                                listState.layoutInfo.visibleItemsInfo.any {
+                                    renderedItems.getOrNull(it.index)?.item is MatrixTimelineItem.Event
+                                }
+                            }.first { it }
+                            measured = true
+                            val elapsedMs = (System.nanoTime() - destination.openedAtNanos) / 1_000_000
+                            Logger.withTag("ChatOpen").d("first_visible_event_ms=$elapsedMs")
+                        }
+                    }
+
                     // Track whether we see bottom or latest read message for jump-to-message FABs
                     val fullyReadEvent = viewModel.cachedFullyRead.collectAsState().value
                     LaunchedEffect(listState, fullyReadEvent, renderedItems, isLive) {
