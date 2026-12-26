@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.conversation.event
 
+import shire.res.generated.resources.read_aloud
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Reply
@@ -89,6 +90,13 @@ fun EventTimelineItem.contextMenu(
 ): ImmutableList<ContextMenuEntry> {
     val messageContent = content as? MessageContent
     val pollContent = content as? PollContent
+    val speech = rememberSpeech()
+    val spokenText = when (val type = messageContent?.type) {
+        is io.element.android.libraries.matrix.api.timeline.item.event.TextLikeMessageType -> type.body
+        is MessageTypeWithAttachment -> type.caption
+        is io.element.android.libraries.matrix.api.timeline.item.event.GalleryMessageType -> type.body
+        else -> null
+    }
     val showDevTools = ScPrefs.DEV_QUICK_OPTIONS.value()
     if (messageContent == null && pollContent == null && !showDevTools) {
         return persistentListOf()
@@ -101,6 +109,12 @@ fun EventTimelineItem.contextMenu(
     val usesKeyboard = LocalKeyboardActionHandler.current.keyboardPrimaryWithoutSettingOverride.collectAsState().value
     val threadRootId = (threadInfo() as? EventThreadInfo.ThreadResponse)?.threadRootId?.value ?: eventId?.value
     return listOfNotNull(
+        if (speech != null && !spokenText.isNullOrBlank()) chat.schildi.revenge.compose.components.ContextMenuCallbackEntry(
+            Res.string.read_aloud.toStringHolder(), action = {
+                speech(spokenText)
+                chat.schildi.revenge.actions.ActionResult.Success()
+            }
+        ) else null,
         *(eventId?.let { chat.schildi.revenge.compose.components.triageEntries(
             chat.schildi.revenge.model.ScopedRoomId(sessionId, roomId), event = it.value
         ) } ?: emptyArray()),
@@ -287,3 +301,6 @@ private fun eventDevToolsOptions(
 } else {
     persistentListOf()
 }
+
+@Composable
+internal expect fun rememberSpeech(): ((String) -> Unit)?

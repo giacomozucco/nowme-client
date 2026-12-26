@@ -2,4 +2,6 @@
     <string name="voice_hold">Tieni premuto per registrare. Scorri a sinistra per annullare o in alto per bloccare.</string>
     <string name="voice_permission">Consenti il microfono nelle impostazioni per registrare vocali.</string>
     <string name="voice_error">Registrazione o invio non riuscito</string>
+    <string name="read_aloud">Leggi ad alta voce</string>
+    <string name="speech_failed">Nessuna voce offline disponibile per questo testo</string>
 </resources>
