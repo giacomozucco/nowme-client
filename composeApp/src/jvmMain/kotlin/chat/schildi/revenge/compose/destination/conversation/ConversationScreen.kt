@@ -162,6 +162,7 @@ fun ConversationScreen(
         } else {
             null
         }
+        val resolvingOpening = viewModel.resolvingOpening.collectAsState().value
         val forwardPaginationStatus = viewModel.forwardPaginationStatus.collectAsState(null).value
         val backwardPaginationStatus = viewModel.backwardPaginationStatus.collectAsState(null).value
         val showBackwardPagingIndicator = backwardPaginationStatus?.hasMoreToLoad == true
@@ -287,6 +288,13 @@ fun ConversationScreen(
             initialFirstVisibleItemIndex = initialListOffset.first,
             initialFirstVisibleItemScrollOffset = initialListOffset.second,
         )
+
+        if (resolvingOpening) {
+            LaunchedEffect(listState) {
+                snapshotFlow { listState.isScrollInProgress }.first { it }
+                viewModel.cancelInitialJump()
+            }
+        }
 
         TimelinePaginationEffect(
             listState = listState,
@@ -433,7 +441,7 @@ fun ConversationScreen(
                         else -> false
                     }
                     if (ScPrefs.AUTO_MARK_AS_READ_TRIGGER.value() != ScPrefs.AutoMarkAsReadTrigger.NEVER.name &&
-                        shouldTrackLatestRead &&
+                        shouldTrackLatestRead && !resolvingOpening &&
                         allowPaginateAfterInitialLoad
                     ) {
                         LaunchedEffect(listState, renderedItems) {

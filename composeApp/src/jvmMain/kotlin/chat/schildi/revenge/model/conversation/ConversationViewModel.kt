@@ -207,7 +207,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
@@ -215,7 +217,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -225,7 +226,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -399,34 +402,28 @@ class ConversationViewModel(
 
     private val clientFlow = UiState.selectClient(sessionId, viewModelScope, loadStateHolder)
 
-    private val _targetEvent = MutableStateFlow<EventJumpTarget?>(
-        initialTargetEvent?.let(EventJumpTarget::Event) ?: EventJumpTarget.Index(0)
-    )
+    private val _targetEvent = MutableStateFlow<EventJumpTarget?>(EventJumpTarget.Index(0))
     val targetEvent = _targetEvent.asStateFlow()
+    private val opening = MutableStateFlow(timelineParams == null || initialTargetEvent != null)
+    val resolvingOpening = opening.asStateFlow()
 
-    private val effectiveInitialEventId = viewModelScope.async {
+    fun cancelInitialJump() {
+        opening.value = false
+    }
+
+    private suspend fun openingEvent(): EventId? {
         if (timelineParams == null && (preferOpenAtUnread ?: scPreferencesStore.getSetting(ScPrefs.OPEN_AT_UNREAD))) {
-            loadStateHolder.addExpectedBefore(LoadCheckPoint.Timeline, LoadCheckPoint.ReadMarker)
             val client = clientFlow.filterNotNull().first()
-            // Rust SDK requires
-            val fullyReadEventId = client.getRoomAccountData(roomId, "m.fully_read")
+            return client.getRoomAccountData(roomId, "m.fully_read")
                 .mapCatching {
                     it?.let {
                         Json.parseToJsonElement(it).jsonObject["event_id"]?.jsonPrimitive?.contentOrNull
                             ?.let(::EventId)
                     }
                 }
-                .also { loadStateHolder.handleResult(LoadCheckPoint.ReadMarker, it) }
                 .getOrNull()
-            if (fullyReadEventId != null) {
-                _targetEvent.emit(EventJumpTarget.Event(fullyReadEventId, highlight = false))
-                fullyReadEventId
-            } else {
-                null
-            }
-        } else {
-            initialTargetEvent
         }
+        return initialTargetEvent
     }
 
     private val timelineFilterSettings = scPreferencesStore.combinedSettingFlow { lookup ->
@@ -587,92 +584,63 @@ class ConversationViewModel(
         peekRoom = { baseRoom.value },
     )
 
-    private val timelineController = joinedRoom.map { room ->
-        room ?: return@map null
-        // Focusing on a certain event still uses same live timeline but initially detach,
-        // while media and threads replace the live one too.
-        when (timelineParams) {
-            null,
-            is CreateTimelineParams.Focused -> {
-                val initialEventId = effectiveInitialEventId.await()
-                    ?: return@map ScTimelineController(room, scPreferencesStore)
+    private val timelineController = joinedRoom.transformLatest<JoinedRoom?, ScTimelineController?> { room ->
+        if (room == null) return@transformLatest emit(null)
+        val settings = timelineFilterSettings.value
+        if (timelineParams != null && timelineParams !is CreateTimelineParams.Focused) {
+            emit(room.createTimeline(timelineParams, settings).onFailure {
+                if (it is CancellationException) throw it
+            }.getOrNull()?.let { ScTimelineController(room, scPreferencesStore, it) })
+            return@transformLatest
+        }
 
-                val filterSettings = timelineFilterSettings.value
-                val preferHideThreadedEvents = filterSettings.preferHideThreadedEvents
-                    ?: !ScPrefs.THREAD_REPLIES_IN_MAIN_TIMELINE.defaultValue
-                // Try using live timeline anyway if we're allowed to.
-                // Note that for arbitrary events we may want to switch to thread timeline mode automatically,
-                // so only do this for open-at-unread functionality.
-                val alwaysAllowLiveTimeline = timelineParams == null || !preferHideThreadedEvents
-
-                if (alwaysAllowLiveTimeline) {
-                    val ts = System.currentTimeMillis()
-                    room.liveTimeline.resolveEventToRendered(initialEventId)?.let { resolvedEventId ->
-                        if (room.liveTimeline.timelineItems.firstOrNull()
-                                ?.any { (it as? MatrixTimelineItem.Event)?.eventId == resolvedEventId } == true
-                        ) {
-                            log.d("Focused event $initialEventId can be resolved live (check took ${System.currentTimeMillis() - ts}ms)")
-                            return@map ScTimelineController(room, scPreferencesStore)
-                        } else {
-                            log.d("Focused event $initialEventId can be resolved but not looked up live (check took ${System.currentTimeMillis() - ts}ms)")
-                        }
-                    } ?: run {
-                        log.d("Focused event $initialEventId can not be resolved live (check took ${System.currentTimeMillis() - ts}ms)")
-                    }
-                }
-
-                if (alwaysAllowLiveTimeline) {
-                    room.createTimeline(
-                        CreateTimelineParams.Focused(initialEventId),
-                        filterSettings,
-                    ).onFailure {
-                        if (it is CancellationException) throw it
-                    }.map {
-                        ScTimelineController(room, scPreferencesStore, initialDetachedTimeline = it)
-                    }
-                } else {
-                    val threadId = room.threadRootIdForEvent(initialEventId)
-                        .onFailure {
-                            if (it is CancellationException) throw it
-                            log.e("Failed to resolve thread ID on initial event $initialEventId", it)
-                        }
-                        .getOrNull()
-                    val liveTimeline = if (threadId == null) {
-                        room.liveTimeline
-                    } else {
-                        room.createTimeline(CreateTimelineParams.Threaded(threadId), filterSettings)
-                            .onFailure {
-                                if (it is CancellationException) throw it
-                                log.e("Failed to create threaded timeline for initial event $initialEventId, thread $threadId", it)
-                            }
-                            .getOrNull() ?: room.liveTimeline
-                    }
-                    room.createTimeline(
-                        CreateTimelineParams.Focused(initialEventId),
-                        filterSettings,
-                    ).onFailure {
-                        if (it is CancellationException) throw it
-                    }.map {
-                        ScTimelineController(room, scPreferencesStore, liveTimeline = liveTimeline, initialDetachedTimeline = it)
-                    }
-                }.getOrElse {
-                    log.e("Failed to focus on event $initialEventId", it)
-                    ScTimelineController(room, scPreferencesStore)
-                }
+        val live = ScTimelineController(room, scPreferencesStore)
+        emit(live)
+        if (!opening.value) return@transformLatest
+        try {
+            val id = openingEvent() ?: return@transformLatest
+            val items = live.timelineState.filterNotNull().first().items
+            fun containsEvent(candidate: EventId) =
+                items.any { (it as? MatrixTimelineItem.Event)?.eventId == candidate }
+            val local = if (containsEvent(id)) id else room.liveTimeline.resolveEventToRendered(id)?.takeIf(::containsEvent)
+            if (!opening.value) return@transformLatest
+            if (local != null) {
+                _targetEvent.value = EventJumpTarget.Event(local, highlight = initialTargetEvent != null)
+                return@transformLatest
             }
-            else -> {
-                room.createTimeline(
-                    timelineParams,
-                    timelineFilterSettings.value,
-                ).onFailure {
-                    if (it is CancellationException) throw it
-                    log.e("Failed to get special timeline via $timelineParams", it)
-                }.map {
-                    ScTimelineController(room, scPreferencesStore, it)
-                }.getOrNull()
+
+            // Keep the live controller visible until the context has delivered its first batch.
+            val focused = room.createTimeline(CreateTimelineParams.Focused(id), settings)
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull() ?: return@transformLatest
+            var replacement: ScTimelineController? = null
+            var installed = false
+            try {
+                val hideReplies = settings.preferHideThreadedEvents
+                    ?: !ScPrefs.THREAD_REPLIES_IN_MAIN_TIMELINE.defaultValue
+                val thread = if (initialTargetEvent != null && hideReplies) {
+                    room.threadRootIdForEvent(id).getOrNull()
+                } else null
+                val preferred = thread?.let {
+                    room.createTimeline(CreateTimelineParams.Threaded(it), settings).getOrNull()
+                } ?: room.liveTimeline
+                val next = ScTimelineController(room, scPreferencesStore, preferred, initialDetachedTimeline = focused)
+                replacement = next
+                val batch = next.timelineState.filterNotNull().first()
+                if (!opening.value || batch.items.isEmpty()) return@transformLatest
+                emit(next)
+                installed = true
+                _targetEvent.value = EventJumpTarget.Event(id, highlight = initialTargetEvent != null)
+            } finally {
+                if (!installed) replacement?.close() ?: focused.close()
+            }
+        } finally {
+            if (currentCoroutineContext().isActive) {
+                opening.value = false
             }
         }
     }
+        .buffer(0)
         .flowClosable()
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
@@ -716,17 +684,26 @@ class ConversationViewModel(
 
     private val rawTimelineItems = activeTimelineState.map { state ->
         loadStateHolder.set(LoadCheckPoint.TimelineItems, state.asCheckpointLoadedOrPending())
-        state?.items?.also { items ->
-            chat.schildi.revenge.model.RecentMessages.capture(chat.schildi.revenge.model.ScopedRoomId(sessionId, roomId), items)
-            // Try resolving rendered target event ID from each of the backing timelines
-            state.sourceTimelines.firstOrNull {
-                resolveTargetEvent(it, state.items)
-            }
-            if (items.isNotEmpty() && cachedFullyRead.value?.awaitingRender == true) {
-                refetchFullyRead(state)
+        state?.items
+    }.stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    init {
+        viewModelScope.launch(Dispatchers.Default) {
+            activeTimelineState.filterNotNull().collectLatest { state ->
+                chat.schildi.revenge.model.RecentMessages.capture(
+                    chat.schildi.revenge.model.ScopedRoomId(sessionId, roomId), state.items
+                )
             }
         }
-    }.stateIn(viewModelScope, SharingStarted.Lazily, null)
+        viewModelScope.launch(Dispatchers.Default) {
+            combine(activeTimelineState, targetEvent) { state, _ -> state }.filterNotNull().collectLatest { state ->
+                state.sourceTimelines.firstOrNull { resolveTargetEvent(it, state.items) }
+                if (state.items.isNotEmpty() && cachedFullyRead.value?.awaitingRender == true) {
+                    refetchFullyRead(state)
+                }
+            }
+        }
+    }
 
     val activeTimeline = activeTimelineState.map { it?.preferredTimeline }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -2518,6 +2495,7 @@ class ConversationViewModel(
         eventId: EventId,
         controller: ScTimelineController? = timelineController.value,
     ): Result<EventFocusResult> {
+        opening.value = false
         controller ?: run {
             log.e("No timeline controller to execute action")
             return Result.failure(RuntimeException("No TimelineController available"))
@@ -2548,6 +2526,7 @@ class ConversationViewModel(
     }
 
     private fun jumpToBottom(): ActionResult {
+        opening.value = false
         timelineController.value?.focusOnLive() ?: run {
             log.e("Could not find timeline controller")
             return ActionResult.Failure("Timeline not ready")
