@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model.conversation
 
+import chat.schildi.revenge.model.clearExpired
 import androidx.compose.foundation.text.input.insert
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextRange
@@ -403,6 +404,10 @@ class ConversationViewModel(
         initialTargetEvent?.let(EventJumpTarget::Event) ?: EventJumpTarget.Index(0)
     )
     val targetEvent = _targetEvent.asStateFlow()
+
+    fun onConversationOpened() {
+        viewModelScope.launch { clientFlow.filterNotNull().first().clearExpired(roomId) }
+    }
 
     private val effectiveInitialEventId = viewModelScope.async {
         if (timelineParams == null && (preferOpenAtUnread ?: scPreferencesStore.getSetting(ScPrefs.OPEN_AT_UNREAD))) {

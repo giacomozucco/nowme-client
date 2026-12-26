@@ -4,7 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,7 +38,7 @@ import shire.res.generated.resources.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val feedback = MutableSharedFlow<Pair<Boolean, Boolean>>(extraBufferCapacity = 4)
+internal val feedback = MutableSharedFlow<Pair<Boolean, Boolean>>(extraBufferCapacity = 4)
 
 @Composable
 fun TriageFeedback(conversation: Boolean) {
@@ -50,12 +55,38 @@ fun TriageFeedback(conversation: Boolean) {
     }
 }
 
-private enum class Request(val label: org.jetbrains.compose.resources.StringResource, val icon: androidx.compose.ui.graphics.vector.ImageVector, val verb: String) {
-    Schedule(Res.string.triage_reschedule, Icons.Default.Schedule, "Rischedula"),
-    Delegate(Res.string.triage_delegate, Icons.Default.ManageAccounts, "Delega")
+private val delegateIcon by lazy {
+    ImageVector.Builder("Delegate", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(8f, 4f)
+            cubicTo(3f, 4f, 3f, 12f, 8f, 12f)
+            cubicTo(13f, 12f, 13f, 4f, 8f, 4f)
+            close()
+            moveTo(1f, 20f)
+            lineTo(1f, 17f)
+            cubicTo(1f, 12f, 15f, 12f, 15f, 17f)
+            lineTo(15f, 20f)
+            close()
+            moveTo(14f, 8f)
+            lineTo(19f, 8f)
+            lineTo(17f, 6f)
+            lineTo(18.5f, 4.5f)
+            lineTo(23f, 9f)
+            lineTo(18.5f, 13.5f)
+            lineTo(17f, 12f)
+            lineTo(19f, 10f)
+            lineTo(14f, 10f)
+            close()
+        }
+    }.build()
 }
 
-private fun ask(key: ScopedRoomId, target: String, action: Request, info: RoomInfo?, event: String?) {
+private enum class Request(val label: org.jetbrains.compose.resources.StringResource, val icon: ImageVector, val wireName: String) {
+    Schedule(Res.string.triage_reschedule, Icons.Default.Schedule, "rischedula"),
+    Delegate(Res.string.triage_delegate, delegateIcon, "delega")
+}
+
+private fun ask(key: ScopedRoomId, target: String, action: Request, label: String, info: RoomInfo?, event: String?) {
     GlobalActionsScope.launch {
         val success = runCatching {
             val client = checkNotNull(UiState.currentClientFor(key.sessionId))
@@ -63,9 +94,9 @@ private fun ask(key: ScopedRoomId, target: String, action: Request, info: RoomIn
             val name = source?.name ?: key.roomId.value
             val payload = buildJsonObject {
                 put("msgtype", "m.text")
-                put("body", "${action.verb}: $name")
+                put("body", "$label: $name")
                 putJsonObject("gz.triage") {
-                    put("azione", action.verb.lowercase())
+                    put("azione", action.wireName)
                     put("room_id", key.roomId.value)
                     put("room_name", name)
                     event?.let { put("event_id", it) }
@@ -86,8 +117,9 @@ fun triageEntries(key: ScopedRoomId, info: RoomInfo? = null, event: String? = nu
     val target = ScPrefs.ASSISTANT_ROOM.value().trim()
     if (target.isEmpty()) return emptyArray()
     return Request.entries.map { request ->
+        val label = stringResource(request.label)
         ContextMenuCallbackEntry(request.label.toStringHolder(), rememberVectorPainter(request.icon), action = {
-            ask(key, target, request, info, event)
+            ask(key, target, request, label, info, event)
             ActionResult.Success()
         })
     }.toTypedArray()
@@ -99,12 +131,15 @@ fun TriageSwipe(id: ScopedRoomId, info: RoomInfo, enabled: Boolean, content: @Co
     if (!enabled || target.isEmpty()) return content()
     var x by remember(id, target) { mutableFloatStateOf(0f) }
     val latest by rememberUpdatedState(info)
-    Box(Modifier.clipToBounds().pointerInput(id, target) {
+    val schedule = stringResource(Request.Schedule.label)
+    val delegate = stringResource(Request.Delegate.label)
+    Box(Modifier.clipToBounds().pointerInput(id, target, schedule, delegate) {
         detectHorizontalDragGestures(
             onDragCancel = { x = 0f },
             onDragEnd = {
                 if (abs(x) >= size.width * .4f) {
-                    ask(id, target, if (x > 0) Request.Schedule else Request.Delegate, latest, null)
+                    val action = if (x > 0) Request.Schedule else Request.Delegate
+                    ask(id, target, action, if (x > 0) schedule else delegate, latest, null)
                 }
                 x = 0f
             }
@@ -117,7 +152,10 @@ fun TriageSwipe(id: ScopedRoomId, info: RoomInfo, enabled: Boolean, content: @Co
             val right = x > 0
             val request = if (right) Request.Schedule else Request.Delegate
             val colors = MaterialTheme.colorScheme
-            Row(Modifier.matchParentSize().background(if (right) colors.primaryContainer else colors.tertiaryContainer).padding(12.dp),
+            Row(Modifier.matchParentSize().drawWithContent {
+                val left = if (right) 0f else size.width + x
+                clipRect(left = left, right = left + abs(x)) { this@drawWithContent.drawContent() }
+            }.background(if (right) colors.primaryContainer else colors.tertiaryContainer).padding(12.dp),
                 horizontalArrangement = if (right) Arrangement.Absolute.Left else Arrangement.Absolute.Right,
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(request.icon, null)

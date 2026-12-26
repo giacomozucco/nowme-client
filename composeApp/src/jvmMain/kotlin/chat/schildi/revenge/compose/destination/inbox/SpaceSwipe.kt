@@ -121,10 +121,11 @@ fun ImmutableList<SpaceListDataSource.AbstractSpaceHierarchyItem>?.toSelectionSt
 fun Modifier.spaceSwipe(
     swipeState: SpaceSwipeState,
     selectionState: ActiveSpaceSelectionState,
+    triageEnabled: Boolean = false,
     selectSpace: (SpaceListDataSource.AbstractSpaceHierarchyItem?) -> Unit,
 ): Modifier {
     val isTouch = LocalKeyboardActionHandler.current.lastPointerType.collectAsState().value == PointerType.Touch
-    if (!isTouch) {
+    if (!isTouch || triageEnabled) {
         return this
     }
     // Indicator width itself is 96dp.

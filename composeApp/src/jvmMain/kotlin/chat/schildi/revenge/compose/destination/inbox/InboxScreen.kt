@@ -225,6 +225,8 @@ fun InboxScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .spaceSwipe(
+                            triageEnabled = ScPrefs.ASSISTANT_ROOM.value().isNotBlank() &&
+                                viewModel.inboxView.collectAsState().value != chat.schildi.revenge.model.InboxView.Archived,
                             swipeState = spaceSwipeState,
                             selectionState = spaceSelectionState,
                         ) { space ->

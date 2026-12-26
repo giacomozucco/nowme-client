@@ -1,0 +1,13 @@
+<resources>
+    <string name="snooze_room">Snooze…</string>
+    <string name="snooze_clear">Unsnooze</string>
+    <string name="snooze_until">until %1$s</string>
+    <string name="snooze_hour">In one hour</string>
+    <string name="snooze_evening">Tonight at 18:00</string>
+    <string name="snooze_tomorrow">Tomorrow at 09:30</string>
+    <string name="snooze_monday">Monday at 09:30</string>
+    <string name="snooze_custom">Choose date and time</string>
+    <string name="snooze_format">Date and time (YYYY-MM-DD HH:mm)</string>
+    <string name="snooze_future">Enter a future date and time</string>
+    <string name="snooze_cancel">Cancel</string>
+</resources>

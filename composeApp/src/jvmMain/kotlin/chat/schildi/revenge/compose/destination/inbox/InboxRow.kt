@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.inbox
 
+import shire.res.generated.resources.snooze_until
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -113,109 +114,115 @@ fun InboxRow(
             val forceOpenAtUnread = ScPrefs.FORCE_OPEN_AT_UNREAD.value()
             chat.schildi.revenge.compose.components.TriageSwipe(room.key, room.summary.info,
                 viewModel.inboxView.collectAsState().value != chat.schildi.revenge.model.InboxView.Archived && !room.summary.isInvite()) {
-            Row(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Dimens.Inbox.avatar + Dimens.listPadding * 2)
-                    .keyFocusable(
-                        FocusRole.LIST_ITEM,
-                        focusId,
-                        actionProvider = buildNavigationActionProvider(
-                            initialTitle = {
-                                ConversationViewModel.windowTitle(
-                                    roomInfo = room.summary.info,
-                                    accountUserDisplayName = user?.displayName,
-                                    sessionId = room.sessionId,
+                Row(
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .heightIn(min = Dimens.Inbox.avatar + Dimens.listPadding * 2)
+                        .keyFocusable(
+                            FocusRole.LIST_ITEM,
+                            focusId,
+                            actionProvider = buildNavigationActionProvider(
+                                initialTitle = {
+                                    ConversationViewModel.windowTitle(
+                                        roomInfo = room.summary.info,
+                                        accountUserDisplayName = user?.displayName,
+                                        sessionId = room.sessionId,
+                                    )
+                                },
+                                keyActions = inboxRowKeyboardActionProvider(viewModel, room.key, isInvite = room.summary.isInvite()),
+                                secondaryAction = openContextMenu,
+                                copyActions = plainTextCopyAction { room.summary.info.name },
+                            ) {
+                                viewModel.consumePendingShareIntoDraft(actionContext, room.sessionId, room.summary.roomId)
+                                Destination.Conversation(
+                                    room.sessionId,
+                                    room.summary.roomId,
+                                    preferOpenAtUnread = if (!forceOpenAtUnread && room.summary.info.preferOpenAtBottom()) {
+                                        false
+                                    } else {
+                                        null
+                                    }
                                 )
                             },
-                            keyActions = inboxRowKeyboardActionProvider(viewModel, room.key, isInvite = room.summary.isInvite()),
-                            secondaryAction = openContextMenu,
-                            copyActions = plainTextCopyAction { room.summary.info.name },
-                        ) {
-                            viewModel.consumePendingShareIntoDraft(actionContext, room.sessionId, room.summary.roomId)
-                            Destination.Conversation(
-                                room.sessionId,
-                                room.summary.roomId,
-                                preferOpenAtUnread = if (!forceOpenAtUnread && room.summary.info.preferOpenAtBottom()) {
-                                    false
-                                } else {
-                                    null
-                                }
-                            )
-                        },
-                    )
-                    .padding(
-                        horizontal = Dimens.windowPadding,
-                        vertical = Dimens.listPadding,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box {
-                    val bridgeProtocol = room.summary.info.bridgeState
-                        .firstOrNull { it.protocol?.avatarUrl != null }
-                        ?.protocol
-                    val allowAvatar = !room.summary.isInvite() || !ScPrefs.HIDE_INVITE_AVATARS.value()
-                    val avatarSource = if (allowAvatar) {
-                        room.summary.info.avatarUrl?.let(::MediaSource)
-                            ?: room.summary.info.heroes.singleOrNull()?.avatarUrl?.let(::MediaSource)
-                                    ?: room.summary.info.canonicalSpaceParent
-                                ?.takeIf { ScPrefs.CANONICAL_PARENT_SPACE_AVATAR_FALLBACK.value() }
-                                ?.let {
-                                    viewModel.spaceSummariesByKey.collectAsState().value
-                                        .deriveCanonicalSpaceAvatarRecursive(room.sessionId, it)
-                                        ?.let(::MediaSource)
-                                }
-                    } else {
-                        null
-                    }
-                    AvatarImage(
-                        source = avatarSource,
-                        size = Dimens.Inbox.avatar,
-                        displayName = room.summary.info.name ?: "",
-                        fallbackColorSource = bridgeProtocol?.avatarUrl?.let(::MediaSource),
-                    )
-                    user?.avatarUrl?.takeIf { needsAccountDisambiguation }?.let { userAvatar ->
+                        )
+                        .padding(
+                            horizontal = Dimens.windowPadding,
+                            vertical = Dimens.listPadding,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box {
+                        val bridgeProtocol = room.summary.info.bridgeState
+                            .firstOrNull { it.protocol?.avatarUrl != null }
+                            ?.protocol
+                        val allowAvatar = !room.summary.isInvite() || !ScPrefs.HIDE_INVITE_AVATARS.value()
+                        val avatarSource = if (allowAvatar) {
+                            room.summary.info.avatarUrl?.let(::MediaSource)
+                                ?: room.summary.info.heroes.singleOrNull()?.avatarUrl?.let(::MediaSource)
+                                        ?: room.summary.info.canonicalSpaceParent
+                                    ?.takeIf { ScPrefs.CANONICAL_PARENT_SPACE_AVATAR_FALLBACK.value() }
+                                    ?.let {
+                                        viewModel.spaceSummariesByKey.collectAsState().value
+                                            .deriveCanonicalSpaceAvatarRecursive(room.sessionId, it)
+                                            ?.let(::MediaSource)
+                                    }
+                        } else {
+                            null
+                        }
                         AvatarImage(
-                            source = MediaSource(userAvatar),
-                            size = Dimens.Inbox.accountAvatar,
-                            shape = Dimens.ownAccountAvatarShape,
-                            displayName = user.displayName ?: user.userId.value,
-                            modifier = Modifier.align(Alignment.BottomStart),
+                            source = avatarSource,
+                            size = Dimens.Inbox.avatar,
+                            displayName = room.summary.info.name ?: "",
+                            fallbackColorSource = bridgeProtocol?.avatarUrl?.let(::MediaSource),
                         )
-                    }
-                    bridgeProtocol?.let { protocol ->
-                        protocol.avatarUrl?.let { bridgeAvatar ->
+                        user?.avatarUrl?.takeIf { needsAccountDisambiguation }?.let { userAvatar ->
                             AvatarImage(
-                                source = MediaSource(bridgeAvatar),
+                                source = MediaSource(userAvatar),
                                 size = Dimens.Inbox.accountAvatar,
-                                shape = CircleShape,
-                                displayName = protocol.displayName ?: protocol.id ?: "",
-                                modifier = Modifier.align(Alignment.BottomEnd),
+                                shape = Dimens.ownAccountAvatarShape,
+                                displayName = user.displayName ?: user.userId.value,
+                                modifier = Modifier.align(Alignment.BottomStart),
+                            )
+                        }
+                        bridgeProtocol?.let { protocol ->
+                            protocol.avatarUrl?.let { bridgeAvatar ->
+                                AvatarImage(
+                                    source = MediaSource(bridgeAvatar),
+                                    size = Dimens.Inbox.accountAvatar,
+                                    shape = CircleShape,
+                                    displayName = protocol.displayName ?: protocol.id ?: "",
+                                    modifier = Modifier.align(Alignment.BottomEnd),
+                                )
+                            }
+                        }
+                        if (iconsOnly) {
+                            ScUnreadCounter(
+                                room,
+                                modifier = Modifier.align(Alignment.TopEnd),
                             )
                         }
                     }
-                    if (iconsOnly) {
-                        ScUnreadCounter(
-                            room,
-                            modifier = Modifier.align(Alignment.TopEnd),
-                        )
+                    if (!iconsOnly) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = Dimens.Inbox.avatarItemPadding)
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                ScNameAndTimestampRow(room.summary, drafts)
+                            }
+                            val snoozes = viewModel.snoozes.collectAsState().value
+                            snoozes.deadlines[room.key]?.takeIf { it > snoozes.now }?.let { deadline ->
+                                val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                                Text(org.jetbrains.compose.resources.stringResource(shire.res.generated.resources.Res.string.snooze_until,
+                                    date.format(java.util.Date(deadline))), style = MaterialTheme.typography.labelSmall)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                ScLastMessageAndIndicatorRow(viewModel, room)
+                            }
+                        }
                     }
                 }
-                if (!iconsOnly) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = Dimens.Inbox.avatarItemPadding)
-                    ) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            ScNameAndTimestampRow(room.summary, drafts)
-                        }
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            ScLastMessageAndIndicatorRow(viewModel, room)
-                        }
-                    }
-                }
-            }
             }
         }
     }

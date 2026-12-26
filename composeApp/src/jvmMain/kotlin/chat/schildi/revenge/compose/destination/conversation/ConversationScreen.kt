@@ -135,7 +135,8 @@ fun ConversationScreen(
 
     publishTitle(viewModel)
 
-    DisposableEffect(Unit) {
+    DisposableEffect(viewModel) {
+        viewModel.onConversationOpened()
         onDispose {
             viewModel.onUiDispose()
         }

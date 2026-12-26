@@ -105,6 +105,7 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
         val unreadCounts = summary.unreadCounts()
         listOfNotNull(
             *chat.schildi.revenge.compose.components.triageEntries(key, summary.info),
+            snoozeEntry(key, inboxViewModel.snoozes.collectAsState().value.active(this)),
             ContextMenuActionEntry(
                 Res.string.action_mark_as_read.toStringHolder(),
                 rememberVectorPainter(Icons.Default.Visibility),

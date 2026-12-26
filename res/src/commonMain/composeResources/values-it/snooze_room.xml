@@ -1,0 +1,13 @@
+<resources>
+    <string name="snooze_room">Rinvia…</string>
+    <string name="snooze_clear">Annulla rinvio</string>
+    <string name="snooze_until">fino a %1$s</string>
+    <string name="snooze_hour">Tra un’ora</string>
+    <string name="snooze_evening">Stasera alle 18:00</string>
+    <string name="snooze_tomorrow">Domani alle 9:30</string>
+    <string name="snooze_monday">Lunedì alle 9:30</string>
+    <string name="snooze_custom">Scegli data e ora</string>
+    <string name="snooze_format">Data e ora (AAAA-MM-GG HH:mm)</string>
+    <string name="snooze_future">Inserisci una data e ora futura</string>
+    <string name="snooze_cancel">Annulla</string>
+</resources>

@@ -311,32 +311,35 @@ class InboxViewModel(
     /**
      * Rooms filtered by search and space selection.
      */
+    val snoozes = observeSnoozes(allRooms)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Snoozes(emptyMap(), 0))
+
     val filteredRooms = combine(
-        allRooms,
+        combine(allRooms, snoozes) { rooms, state -> rooms to state },
         combine(searchTerm, inboxView, scPreferencesStore.combinedSettingFlow {
             ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS.safeLookup(it)
         }) { term, view, clientCounts -> Triple(term, view, clientCounts) },
         selectedSpace,
         UiState.sessionIdOrder,
         seenInvitesStore.seenInvites(),
-    ) { rooms, filters, selectedSpace, sessionIdOrder, seenRoomInvites ->
+    ) { (rooms, state), filters, selectedSpace, sessionIdOrder, seenRoomInvites ->
         val (searchTerm, view, clientCounts) = filters
         // Only filter by spaces if search term is empty
         if (searchTerm.isNullOrBlank()) {
             val networkRooms = selectedSpace?.applyFilter(rooms, seenRoomInvites) ?: rooms
-            val important = networkRooms.filter { it.isImportant(clientCounts) }
+            val important = networkRooms.filter { state.due(it) || (!state.active(it) && it.isImportant(clientCounts)) }
             RoomListState(
                 importantCount = important.size,
                 rooms = when (view) {
                     InboxView.Important -> important
-                    InboxView.Normal -> networkRooms.filterNot { it.summary.info.isLowPriority }
-                    InboxView.Archived -> networkRooms.filter { it.summary.info.isLowPriority }
+                    InboxView.Normal -> networkRooms.filterNot { state.archived(it) }
+                    InboxView.Archived -> networkRooms.filter { state.archived(it) }
                 }.toPersistentList(),
                 searchTerm = null,
             )
         } else {
             val lowercaseSearch = searchTerm.lowercase()
-            val searchedRooms = rooms.filterNot { it.summary.info.isLowPriority }.filter {
+            val searchedRooms = rooms.filter { state.archived(it) == (view == InboxView.Archived) }.filter {
                 it.summary.info.name?.lowercase()?.contains(lowercaseSearch) == true ||
                         it.summary.info.privateRoomName?.lowercase()?.contains(lowercaseSearch) == true
             }.sortedWith(compareBy(
