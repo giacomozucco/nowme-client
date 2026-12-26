@@ -2,6 +2,10 @@ package chat.schildi.revenge.compose.destination.inbox
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.derivedStateOf
+import shire.res.generated.resources.action_jump_to_latest
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.ui.unit.dp
@@ -363,13 +367,30 @@ fun InboxScreen(
 
                     if (reverseInbox) {
                         val navigator = LocalDestinationState.current
-                        FloatingActionButton(
-                            onClick = { navigator?.navigate(Destination.CreateRoom(preferredSessionId)) },
+                        val showJump by remember(listState) {
+                            derivedStateOf {
+                                listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index?.let { it > 0 } == true
+                            }
+                        }
+                        Column(
                             modifier = Modifier.align(Alignment.BottomEnd)
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                                 .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(Icons.Default.Add, stringResource(Res.string.create_room))
+                            if (reverse && !rooms.isNullOrEmpty() && showJump) {
+                                val scope = rememberCoroutineScope()
+                                FloatingActionButton(
+                                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowDown, stringResource(Res.string.action_jump_to_latest))
+                                }
+                            }
+                            FloatingActionButton(
+                                onClick = { navigator?.navigate(Destination.CreateRoom(preferredSessionId)) },
+                            ) {
+                                Icon(Icons.Default.Add, stringResource(Res.string.create_room))
+                            }
                         }
                     }
 
