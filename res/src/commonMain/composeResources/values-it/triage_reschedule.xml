@@ -1,0 +1,6 @@
+<resources>
+    <string name="triage_reschedule">Rischedula</string>
+    <string name="triage_delegate">Delega</string>
+    <string name="triage_ok">Chiesto a Naomi</string>
+    <string name="triage_error">Richiesta non riuscita</string>
+</resources>

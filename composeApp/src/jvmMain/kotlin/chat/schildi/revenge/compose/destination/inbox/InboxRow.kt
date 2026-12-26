@@ -111,6 +111,8 @@ fun InboxRow(
             entries = room.contextMenu(viewModel, focusId),
         ) { openContextMenu ->
             val forceOpenAtUnread = ScPrefs.FORCE_OPEN_AT_UNREAD.value()
+            chat.schildi.revenge.compose.components.TriageSwipe(room.key, room.summary.info,
+                viewModel.inboxView.collectAsState().value != chat.schildi.revenge.model.InboxView.Archived && !room.summary.isInvite()) {
             Row(
                 modifier = modifier
                     .fillMaxWidth()
@@ -213,6 +215,7 @@ fun InboxRow(
                         }
                     }
                 }
+            }
             }
         }
     }

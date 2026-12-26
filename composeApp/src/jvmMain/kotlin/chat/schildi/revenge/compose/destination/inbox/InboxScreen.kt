@@ -103,6 +103,7 @@ fun InboxScreen(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
 ) {
+    chat.schildi.revenge.compose.components.TriageFeedback(false)
     if (requireSinglePaneLayout(DestinationEnum.InboxConversationSplit, ScPrefs.PREFER_DUAL_PANE_INBOX) { inbox ->
         Destination.InboxConversationMultiPane(
             inbox = inbox,
