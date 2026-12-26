@@ -12,7 +12,7 @@ import kotlinx.serialization.json.*
 
 private const val TYPE = "com.giacomozucco.nowme.snooze"
 // A successful write may reach the local SDK cache only on the next sync.
-private data class Pending(val until: Long?, val written: Long = System.nanoTime())
+private data class Pending(val until: Long?, val previous: Long?)
 private val writes = MutableStateFlow<Map<ScopedRoomId, Pending>>(emptyMap())
 
 private suspend fun MatrixClient.until(id: RoomId) = getRoomAccountData(id, TYPE).mapCatching { raw ->
@@ -26,13 +26,14 @@ suspend fun MatrixClient.snooze(id: RoomId, until: Long?): Boolean =
     changes.withLock { writeSnooze(id, until) }
 
 private suspend fun MatrixClient.writeSnooze(id: RoomId, until: Long?): Boolean {
+    val previous = this.until(id).getOrNull()
     val result = setRoomAccountData(id, TYPE, buildJsonObject {
         until?.let { put("until", it) }
     }.toString())
     if (result.isSuccess) {
         val key = ScopedRoomId(sessionId, id)
         if (until == null) UiState.appStateStore.rememberSnooze(key, null)
-        writes.update { it + (key to Pending(until)) }
+        writes.update { it + (key to Pending(until, previous)) }
     }
     return result.isSuccess
 }
@@ -81,16 +82,28 @@ fun observeSnoozes(rooms: Flow<List<ScopedRoomSummary>>) = flow {
         }
     }
     combine(keys, polls) { ids, _ -> ids }.collect { ids ->
+        val snapshot = writes.value
+        val observed = mutableSetOf<ScopedRoomId>()
+        val remembered = UiState.appStateStore.config.filterNotNull().first().handledSnoozes
+            .mapTo(mutableSetOf()) { it.room.map() }
         val next = mutableMapOf<ScopedRoomId, Long>()
         for (id in ids) {
             val client = UiState.currentClientFor(id.sessionId) ?: continue
-            client.until(id.roomId).getOrElse { previous[id] }?.let { next[id] = it }
+            val result = client.until(id.roomId)
+            if (result.isSuccess) observed.add(id)
+            result.getOrElse { previous[id] }?.let { next[id] = it }
+            if (id in remembered && id !in snapshot && result.isSuccess && id !in next) {
+                changes.withLock {
+                    if (id !in writes.value) UiState.appStateStore.rememberSnooze(id, null)
+                }
+            }
         }
         previous = next
         writes.update { pending ->
             pending.filterNot { (id, change) ->
-                (id in ids && next[id] == change.until) ||
-                    System.nanoTime() - change.written > 30_000_000_000L
+                // Keep masking a stale SDK value even if sync takes more than one poll.
+                id in observed && snapshot[id] === change &&
+                    (next[id] == change.until || next[id] != change.previous)
             }
         }
         emit(next.toMap())
@@ -109,5 +122,14 @@ fun observeSnoozes(rooms: Flow<List<ScopedRoomSummary>>) = flow {
         delay((next - System.currentTimeMillis()).coerceIn(1L, 60_000L))
     }
 }.onEach { state ->
-    for ((key, deadline) in state.deadlines) handleSnooze(key, deadline)
+    for ((key, deadline) in state.deadlines) {
+        // A room can disappear during sync. Retry on the next poll.
+        try {
+            handleSnooze(key, deadline)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            continue
+        }
+    }
 }.flowOn(Dispatchers.IO)
