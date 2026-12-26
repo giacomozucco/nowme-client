@@ -42,11 +42,13 @@ import kotlin.math.roundToInt
 internal val speechFallback = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 internal val feedback = MutableSharedFlow<Pair<Boolean, Boolean>>(extraBufferCapacity = 4)
 
-private val madeNormal = MutableSharedFlow<ScopedRoomId>(extraBufferCapacity = 4)
+private val madeNormal = MutableSharedFlow<Pair<ScopedRoomId, Long>>(extraBufferCapacity = 4)
 
-private suspend fun updateImportance(key: ScopedRoomId, important: Boolean): Boolean {
+private suspend fun updateImportance(key: ScopedRoomId, important: Boolean, expected: Long? = null): Boolean {
     val success = UiState.currentClientFor(key.sessionId)?.getRoom(key.roomId)?.use {
-        it.setImportant(important).isSuccess
+        it.setImportant(important, expected) { version ->
+            if (!important) madeNormal.tryEmit(key to version)
+        }.isSuccess
     } == true
     if (!success) feedback.emit(false to false)
     return success
@@ -54,7 +56,7 @@ private suspend fun updateImportance(key: ScopedRoomId, important: Boolean): Boo
 
 internal fun makeNormal(key: ScopedRoomId) {
     GlobalActionsScope.launch {
-        if (updateImportance(key, false)) madeNormal.emit(key)
+        updateImportance(key, false)
     }
 }
 
@@ -65,10 +67,10 @@ fun TriageFeedback(conversation: Boolean) {
         val message = stringResource(Res.string.inbox_made_normal)
         val undo = stringResource(Res.string.inbox_undo)
         LaunchedEffect(message, undo) {
-            madeNormal.collect { key ->
+            madeNormal.collect { (key, version) ->
                 val result = host.showSnackbar(message, undo, duration = SnackbarDuration.Short)
                 if (result == SnackbarResult.ActionPerformed) {
-                    GlobalActionsScope.launch { updateImportance(key, true) }
+                    GlobalActionsScope.launch { updateImportance(key, true, version) }
                 }
             }
         }

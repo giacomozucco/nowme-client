@@ -15,7 +15,8 @@ private const val TYPE = "com.giacomozucco.nowme.snooze"
 private data class Pending(val until: Long?, val previous: Long?)
 private val writes = MutableStateFlow<Map<ScopedRoomId, Pending>>(emptyMap())
 
-private suspend fun MatrixClient.until(id: RoomId) = getRoomAccountData(id, TYPE).mapCatching { raw ->
+private suspend fun MatrixClient.until(id: RoomId, refresh: Boolean = false) =
+    (if (refresh) fetchRoomAccountData(id, TYPE) else getRoomAccountData(id, TYPE)).mapCatching { raw ->
     raw?.let { Json.parseToJsonElement(it).jsonObject["until"]?.jsonPrimitive?.longOrNull }
         ?.takeIf { it > 0 }
 }
@@ -55,8 +56,8 @@ private suspend fun handleSnooze(key: ScopedRoomId, deadline: Long) = lock(key).
     }
     if (deadline <= System.currentTimeMillis()) {
         client.getJoinedRoom(key.roomId)?.use { room ->
-            if (client.until(key.roomId).getOrNull() != deadline) return@withLock
-            if (room.setImportant(true).isSuccess && client.until(key.roomId).getOrNull() == deadline) {
+            if (client.until(key.roomId, refresh = true).getOrNull() != deadline) return@withLock
+            if (room.setImportant(true).isSuccess && client.until(key.roomId, refresh = true).getOrNull() == deadline) {
                 client.writeSnooze(key.roomId, null)
             }
         }

@@ -40,6 +40,7 @@ import io.element.android.libraries.matrix.api.room.RoomNotificationMode
 import io.element.android.libraries.matrix.api.room.powerlevels.UserRoleChange
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -145,12 +146,10 @@ class RoomActionProvider(
                 room.setArchived(value).toActionResult()
             }
             Action.Room.ToggleIsFavorite -> {
-                val value = !room.info().isFavorite
-                room.setImportant(value).toActionResult()
+                room.setImportant(null).toActionResult()
             }
             Action.Room.ToggleIsLowPriority -> {
-                val value = !room.info().isLowPriority
-                room.setArchived(value).toActionResult()
+                room.setArchived(null).toActionResult()
             }
             Action.Room.MarkRoomUnread -> {
                 val value = args.firstOrNull()?.toBooleanStrictOrNull() ?: true
@@ -564,16 +563,42 @@ fun ActionRoomNotificationSetting.toNotificationMode(): RoomNotificationMode? {
     }
 }
 
-internal suspend fun BaseRoom.setImportant(value: Boolean): Result<Unit> {
-    if (value && info().isLowPriority) {
-        setIsLowPriority(false).onFailure { return Result.failure(it) }
-    }
-    return setIsFavorite(value)
+private class RoomTransition {
+    val mutex = kotlinx.coroutines.sync.Mutex()
+    var version = 0L
 }
 
-internal suspend fun BaseRoom.setArchived(value: Boolean): Result<Unit> {
-    if (value && info().isFavorite) {
-        setIsFavorite(false).onFailure { return Result.failure(it) }
+private val transitions = java.util.concurrent.ConcurrentHashMap<ScopedRoomId, RoomTransition>()
+
+internal suspend fun BaseRoom.setImportant(
+    value: Boolean?, expected: Long? = null, committed: (Long) -> Unit = {},
+) = transition(true, value, expected, committed)
+
+internal suspend fun BaseRoom.setArchived(value: Boolean?) = transition(false, value, null) {}
+
+private suspend fun BaseRoom.transition(
+    favorite: Boolean, requested: Boolean?, expected: Long?, committed: (Long) -> Unit,
+): Result<Unit> {
+    val state = transitions.computeIfAbsent(ScopedRoomId(sessionId, roomId)) { RoomTransition() }
+    return state.mutex.withLock {
+        val before = info()
+        if (expected != null && (state.version != expected || before.isFavorite || before.isLowPriority)) {
+            return@withLock Result.success(Unit)
+        }
+        val value = requested ?: !(if (favorite) before.isFavorite else before.isLowPriority)
+        val clearOther = value && (if (favorite) before.isLowPriority else before.isFavorite)
+        suspend fun other(flag: Boolean) = if (favorite) setIsLowPriority(flag) else setIsFavorite(flag)
+        if (clearOther) other(false).onFailure { return@withLock Result.failure(it) }
+        var success = false
+        try {
+            val result = if (favorite) setIsFavorite(value) else setIsLowPriority(value)
+            success = result.isSuccess
+            if (success) committed(++state.version)
+            result
+        } finally {
+            if (!success && clearOther) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                other(true)
+            }
+        }
     }
-    return setIsLowPriority(value)
 }
