@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NowMe icon A (Matrix green), chosen by Giacomo 2026-12-26 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M24.00,54.00a30.00,30.00 0 1,0 60.00,0a30.00,30.00 0 1,0 -60.00,0Z" android:strokeColor="#FF00E83A" android:strokeWidth="4.40" android:fillColor="#00000000"/>
+    <path android:pathData="M52.60,26.40a1.40,1.40 0 1,0 2.80,0a1.40,1.40 0 1,0 -2.80,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M80.20,54.00a1.40,1.40 0 1,0 2.80,0a1.40,1.40 0 1,0 -2.80,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M52.60,81.60a1.40,1.40 0 1,0 2.80,0a1.40,1.40 0 1,0 -2.80,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M25.00,54.00a1.40,1.40 0 1,0 2.80,0a1.40,1.40 0 1,0 -2.80,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M54.00,34.80L68.80,62.80" android:strokeColor="#FF00E83A" android:strokeAlpha="0.45" android:strokeWidth="2.00" android:strokeLineCap="round"/>
+    <path android:pathData="M54.00,54.00L54.00,34.80" android:strokeColor="#FF00E83A" android:strokeWidth="3.60" android:strokeLineCap="round"/>
+    <path android:pathData="M54.00,54.00L68.80,62.80" android:strokeColor="#FF00E83A" android:strokeWidth="3.60" android:strokeLineCap="round"/>
+    <path android:pathData="M48.00,54.00a6.00,6.00 0 1,0 12.00,0a6.00,6.00 0 1,0 -12.00,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M49.20,34.80a4.80,4.80 0 1,0 9.60,0a4.80,4.80 0 1,0 -9.60,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M64.00,62.80a4.80,4.80 0 1,0 9.60,0a4.80,4.80 0 1,0 -9.60,0Z" android:fillColor="#FFB6FFC4"/>
+</vector>

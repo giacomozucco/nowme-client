@@ -1,12 +1,16 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="88dp" android:height="88dp"
-    android:viewportWidth="100" android:viewportHeight="100">
-    <path android:fillColor="#000000" android:fillAlpha="0.12"
-        android:pathData="M50,2 A48,48 0,1 1,50,98 A48,48 0,1 1,50,2 Z" />
-    <path android:strokeColor="#000000" android:strokeWidth="6"
-        android:strokeLineJoin="round" android:strokeLineCap="round"
-        android:pathData="M23,63 L23,27 L49,63 L49,27" />
-    <path android:strokeColor="#000000" android:strokeAlpha="0.78" android:strokeWidth="6"
-        android:strokeLineJoin="round" android:strokeLineCap="round"
-        android:pathData="M43,74 L43,39 L60,60 L77,39 L77,74" />
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NowMe icon A (Matrix green), chosen by Giacomo 2026-12-26 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="128dp" android:height="128dp" android:viewportWidth="512" android:viewportHeight="512">
+    <path android:pathData="M112,0H400A112,112 0 0,1 512,112V400A112,112 0 0,1 400,512H112A112,112 0 0,1 0,400V112A112,112 0 0,1 112,0Z" android:fillColor="#FF050A05"/>
+    <path android:pathData="M106.00,256.00a150.00,150.00 0 1,0 300.00,0a150.00,150.00 0 1,0 -300.00,0Z" android:strokeColor="#FF00E83A" android:strokeWidth="22.00" android:fillColor="#00000000"/>
+    <path android:pathData="M249.00,118.00a7.00,7.00 0 1,0 14.00,0a7.00,7.00 0 1,0 -14.00,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M387.00,256.00a7.00,7.00 0 1,0 14.00,0a7.00,7.00 0 1,0 -14.00,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M249.00,394.00a7.00,7.00 0 1,0 14.00,0a7.00,7.00 0 1,0 -14.00,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M111.00,256.00a7.00,7.00 0 1,0 14.00,0a7.00,7.00 0 1,0 -14.00,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M256.00,160.00L330.00,300.00" android:strokeColor="#FF00E83A" android:strokeAlpha="0.45" android:strokeWidth="10.00" android:strokeLineCap="round"/>
+    <path android:pathData="M256.00,256.00L256.00,160.00" android:strokeColor="#FF00E83A" android:strokeWidth="18.00" android:strokeLineCap="round"/>
+    <path android:pathData="M256.00,256.00L330.00,300.00" android:strokeColor="#FF00E83A" android:strokeWidth="18.00" android:strokeLineCap="round"/>
+    <path android:pathData="M226.00,256.00a30.00,30.00 0 1,0 60.00,0a30.00,30.00 0 1,0 -60.00,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M232.00,160.00a24.00,24.00 0 1,0 48.00,0a24.00,24.00 0 1,0 -48.00,0Z" android:fillColor="#FF00E83A"/>
+    <path android:pathData="M306.00,300.00a24.00,24.00 0 1,0 48.00,0a24.00,24.00 0 1,0 -48.00,0Z" android:fillColor="#FFB6FFC4"/>
 </vector>
