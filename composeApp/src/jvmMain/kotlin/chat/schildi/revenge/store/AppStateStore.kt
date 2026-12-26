@@ -15,8 +15,12 @@ data class PersistentAppState(
     val sortedAccounts: List<String> = emptyList(),
     val lastInboxState: PersistentInboxState? = null,
     val mutedAccounts: List<String> = emptyList(),
+    val handledSnoozes: List<HandledSnooze> = emptyList(),
     val seenInvites: List<PersistentScopedRoomKey>? = null,
 )
+
+@Serializable
+data class HandledSnooze(val room: PersistentScopedRoomKey, val until: Long, val fullyRead: Boolean)
 
 @Serializable
 data class PersistentScopedRoomKey(
@@ -70,6 +74,12 @@ data class AppStateStore(
                 compareValues(leftOrder ?: Integer.MAX_VALUE, rightOrder ?: Integer.MAX_VALUE)
             }
         }
+
+    fun rememberSnooze(key: ScopedRoomKey, until: Long?, fullyRead: Boolean = false) = update { state ->
+        val room = PersistentScopedRoomKey.from(key)
+        val others = state.handledSnoozes.filterNot { it.room == room }
+        state.copy(handledSnoozes = if (until == null) others else others + HandledSnooze(room, until, fullyRead))
+    }
 
     fun persistInboxState(state: PersistentInboxState) = update {
         it.copy(lastInboxState = state)

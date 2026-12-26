@@ -312,7 +312,7 @@ class InboxViewModel(
      * Rooms filtered by search and space selection.
      */
     val snoozes = observeSnoozes(allRooms)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Snoozes(emptyMap(), 0))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Snoozes(emptyMap(), 0))
 
     val filteredRooms = combine(
         combine(allRooms, snoozes) { rooms, state -> rooms to state },
