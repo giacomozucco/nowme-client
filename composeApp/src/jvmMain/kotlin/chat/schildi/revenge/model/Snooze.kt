@@ -37,7 +37,6 @@ suspend fun MatrixClient.clearExpired(id: RoomId) {
 data class Snoozes(val deadlines: Map<ScopedRoomId, Long>, val now: Long) {
     fun active(room: ScopedRoomSummary) = (deadlines[room.key] ?: 0) > now
     fun due(room: ScopedRoomSummary) = deadlines[room.key]?.let { it <= now } == true
-    fun archived(room: ScopedRoomSummary) = active(room) || (room.summary.info.isLowPriority && !due(room))
 }
 
 // Poll only local account data. Wake separately at deadlines, even without a sync.

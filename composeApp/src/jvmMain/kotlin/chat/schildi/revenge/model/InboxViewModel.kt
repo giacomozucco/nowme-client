@@ -332,14 +332,14 @@ class InboxViewModel(
                 importantCount = important.size,
                 rooms = when (view) {
                     InboxView.Important -> important
-                    InboxView.Normal -> networkRooms.filterNot { state.archived(it) }
-                    InboxView.Archived -> networkRooms.filter { state.archived(it) }
+                    InboxView.Normal -> networkRooms.filterNot { it.summary.info.isLowPriority }
+                    InboxView.Archived -> networkRooms.filter { it.summary.info.isLowPriority }
                 }.toPersistentList(),
                 searchTerm = null,
             )
         } else {
             val lowercaseSearch = searchTerm.lowercase()
-            val searchedRooms = rooms.filter { state.archived(it) == (view == InboxView.Archived) }.filter {
+            val searchedRooms = rooms.filter { it.summary.info.isLowPriority == (view == InboxView.Archived) }.filter {
                 it.summary.info.name?.lowercase()?.contains(lowercaseSearch) == true ||
                         it.summary.info.privateRoomName?.lowercase()?.contains(lowercaseSearch) == true
             }.sortedWith(compareBy(
