@@ -20,6 +20,9 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.IconButton
+import chat.schildi.revenge.compose.components.makeNormal
+import shire.res.generated.resources.inbox_make_normal
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -205,7 +208,7 @@ fun InboxRow(
                     if (!iconsOnly) {
                         Column(
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
                                 .padding(start = Dimens.Inbox.avatarItemPadding)
                         ) {
                             Row(modifier = Modifier.fillMaxWidth()) {
@@ -219,6 +222,19 @@ fun InboxRow(
                             }
                             Row(modifier = Modifier.fillMaxWidth()) {
                                 ScLastMessageAndIndicatorRow(viewModel, room)
+                            }
+                        }
+                        if (room.summary.info.isFavorite && !room.summary.info.isLowPriority) {
+                            IconButton(
+                                onClick = { makeNormal(room.key) },
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Star,
+                                    contentDescription = stringResource(Res.string.inbox_make_normal),
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
                             }
                         }
                     }
@@ -304,15 +320,6 @@ private fun RowScope.ScNameAndTimestampRow(
                     )
                 }
             }
-        }
-        // Favorite
-        if (room.info.isFavorite && ScPrefs.PIN_FAVORITES.value()) {
-            Icon(
-                imageVector = Icons.Default.Star,
-                contentDescription = null,
-                modifier = Modifier.size(Dimens.Inbox.smallIcon),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
         // Low prio
         if (room.info.isLowPriority && ScPrefs.BURY_LOW_PRIORITY.value()) {

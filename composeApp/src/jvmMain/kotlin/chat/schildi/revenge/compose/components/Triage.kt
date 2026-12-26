@@ -27,6 +27,7 @@ import chat.schildi.revenge.GlobalActionsScope
 import chat.schildi.revenge.UiState
 import chat.schildi.revenge.actions.ActionResult
 import chat.schildi.revenge.model.ScopedRoomId
+import chat.schildi.revenge.model.setImportant
 import chat.schildi.revenge.preferences.value
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.room.RoomInfo
@@ -41,9 +42,37 @@ import kotlin.math.roundToInt
 internal val speechFallback = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 internal val feedback = MutableSharedFlow<Pair<Boolean, Boolean>>(extraBufferCapacity = 4)
 
+private val madeNormal = MutableSharedFlow<ScopedRoomId>(extraBufferCapacity = 4)
+
+private suspend fun updateImportance(key: ScopedRoomId, important: Boolean): Boolean {
+    val success = UiState.currentClientFor(key.sessionId)?.getRoom(key.roomId)?.use {
+        it.setImportant(important).isSuccess
+    } == true
+    if (!success) feedback.emit(false to false)
+    return success
+}
+
+internal fun makeNormal(key: ScopedRoomId) {
+    GlobalActionsScope.launch {
+        if (updateImportance(key, false)) madeNormal.emit(key)
+    }
+}
+
 @Composable
 fun TriageFeedback(conversation: Boolean) {
     val host = remember { SnackbarHostState() }
+    if (!conversation) {
+        val message = stringResource(Res.string.inbox_made_normal)
+        val undo = stringResource(Res.string.inbox_undo)
+        LaunchedEffect(message, undo) {
+            madeNormal.collect { key ->
+                val result = host.showSnackbar(message, undo, duration = SnackbarDuration.Short)
+                if (result == SnackbarResult.ActionPerformed) {
+                    GlobalActionsScope.launch { updateImportance(key, true) }
+                }
+            }
+        }
+    }
     val fallback = stringResource(Res.string.speech_fallback)
     if (conversation) LaunchedEffect(fallback) {
         speechFallback.collect { host.showSnackbar(fallback, duration = SnackbarDuration.Short) }

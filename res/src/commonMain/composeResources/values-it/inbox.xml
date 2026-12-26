@@ -20,4 +20,6 @@
     <string name="pref_pin_favorites_summary">Mostra in cima le chat segnate come importanti</string>
     <string name="pref_bury_low_priority_title">Chat archiviate in fondo</string>
     <string name="pref_bury_low_priority_summary">Mostra le chat archiviate in fondo alla lista</string>
+    <string name="inbox_made_normal">Resa normale</string>
+    <string name="inbox_undo">Annulla</string>
 </resources>

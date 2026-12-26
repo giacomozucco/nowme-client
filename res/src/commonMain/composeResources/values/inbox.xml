@@ -6,4 +6,6 @@
     <string name="inbox_mark_important">Mark as important</string>
     <string name="inbox_make_normal">Make normal</string>
     <string name="inbox_invite_unseen">Mark invitation as unseen</string>
+    <string name="inbox_made_normal">Made normal</string>
+    <string name="inbox_undo">Undo</string>
 </resources>
