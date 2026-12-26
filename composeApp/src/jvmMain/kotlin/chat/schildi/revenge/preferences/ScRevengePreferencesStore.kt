@@ -72,6 +72,16 @@ class DefaultScPreferencesStore() : ScRevengePreferencesStore {
             override suspend fun cleanUp() = Unit
         }),
     )
+    internal fun voiceServer(user: String) = store.data.map { prefs ->
+        val configured = prefs[checkNotNull(ScPrefs.VOICE_SERVER.key)]?.trim()?.trimEnd('/')
+        val own = user.startsWith("@") && user.substringAfter(':', "") == "giacomozucco.com"
+        when {
+            configured == null -> if (own) ScPrefs.DEFAULT_VOICE_SERVER else ""
+            !own && configured == ScPrefs.DEFAULT_VOICE_SERVER -> ""
+            else -> configured
+        }
+    }.distinctUntilChanged()
+
     private val settingsCache = store.data.stateIn(scope, SharingStarted.Eagerly, null)
     private val settings = settingsCache.filterNotNull()
 

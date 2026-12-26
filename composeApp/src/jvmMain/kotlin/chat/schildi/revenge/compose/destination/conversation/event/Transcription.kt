@@ -8,7 +8,9 @@ import chat.schildi.revenge.UiState
 import chat.schildi.revenge.actions.ActionResult
 import chat.schildi.revenge.compose.components.ContextMenuCallbackEntry
 import chat.schildi.revenge.compose.components.LocalSessionId
-import chat.schildi.revenge.preferences.value
+import chat.schildi.revenge.preferences.voiceServer
+import chat.schildi.revenge.preferences.checkServer
+import chat.schildi.revenge.preferences.withVoiceServer
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.media.toFile
 import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType
@@ -34,7 +36,7 @@ private val transcripts = mutableStateMapOf<Key, State>()
 
 @Composable
 internal fun transcriptionEntry(session: SessionId, event: String, voice: VoiceMessageType): ContextMenuCallbackEntry? {
-    val endpoint = ScPrefs.VOICE_SERVER.value().trim().trimEnd('/')
+    val endpoint = voiceServer(session.value)
     val key = Key(session, event)
     if (endpoint.isEmpty() || transcripts[key] is State.Done) return null
     return ContextMenuCallbackEntry(Res.string.voice_transcribe.toStringHolder(), action = {
@@ -99,6 +101,12 @@ private suspend fun transcribe(key: Key, request: State.Confirm): State.Done {
         val token = checkNotNull(UiState.appGraph.sessionStore.getSession(key.session.value)).accessToken
         val boundary = java.util.UUID.randomUUID().toString()
         val connection = uri.toURL().openConnection() as HttpsURLConnection
+        val base = request.endpoint.removeSuffix("/trascrivi")
+        val sender = currentCoroutineContext().job
+        val watcher = GlobalActionsScope.launch(Dispatchers.IO) {
+            while (sender.isActive) delay(100)
+            connection.disconnect()
+        }
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 15000
@@ -108,6 +116,7 @@ private suspend fun transcribe(key: Key, request: State.Confirm): State.Done {
             connection.setRequestProperty("Authorization", "Bearer $token")
             connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
             connection.setChunkedStreamingMode(16384)
+            connection.checkServer(key.session.value, base)
             connection.outputStream.use { output ->
                 output.write(("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.ogg\"\r\n" +
                     "Content-Type: $mime\r\n\r\n").toByteArray())
@@ -118,6 +127,7 @@ private suspend fun transcribe(key: Key, request: State.Confirm): State.Done {
             val response = connection.inputStream.bufferedReader().use { it.readText() }
             parseTranscript(response).also { saveTranscript(key, response) }
         } finally {
+            watcher.cancel()
             connection.disconnect()
         }
     }
@@ -127,7 +137,9 @@ private fun start(key: Key, state: State.Confirm) {
     transcripts[key] = State.Loading
     GlobalActionsScope.launch(Dispatchers.Main) {
         transcripts[key] = try {
-            withContext(Dispatchers.IO) { cachedTranscript(key) ?: transcribe(key, state) }
+            withVoiceServer(key.session.value, state.endpoint.removeSuffix("/trascrivi")) {
+                withContext(Dispatchers.IO) { cachedTranscript(key) ?: transcribe(key, state) }
+            }
         } catch (cancelled: CancellationException) {
             transcripts.remove(key)
             throw cancelled

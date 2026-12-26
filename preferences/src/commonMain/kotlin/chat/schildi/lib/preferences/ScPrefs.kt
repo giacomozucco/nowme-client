@@ -622,7 +622,7 @@ object ScPrefs {
     val SDK_SQLITE_MAX_POOL_SIZE = ScIntPref("SDK_SQLITE_MAX_POOL_SIZE", 8, Res.string.pref_sdk_sqlite_max_pool_size_title, Res.string.pref_sdk_sqlite_max_pool_size_summary, minValue = 2, maxValue = 64)
 
     const val DEFAULT_VOICE_SERVER = "https://gz-vm.tail37de5f.ts.net/_gz/voce"
-    val VOICE_SERVER = ScStringPref("VOICE_SERVER", DEFAULT_VOICE_SERVER, Res.string.voice_endpoint)
+    val VOICE_SERVER = ScStringPref("VOICE_SERVER", "", Res.string.voice_endpoint)
 
     val devPrefs =
         ScPrefScreen("DEVELOPER", Res.string.pref_category_developer_options, null, prefs = listOf(

@@ -18,7 +18,9 @@ import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.GlobalActionsScope
 import chat.schildi.revenge.UiState
 import chat.schildi.revenge.compose.components.speechFallback
-import chat.schildi.revenge.preferences.value
+import chat.schildi.revenge.preferences.voiceServer
+import chat.schildi.revenge.preferences.checkServer
+import chat.schildi.revenge.preferences.withVoiceServer
 import io.element.android.libraries.matrix.api.core.SessionId
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -29,7 +31,7 @@ import javax.net.ssl.HttpsURLConnection
 internal actual fun rememberSpeech(session: SessionId): ((String) -> Unit)? {
     val context = LocalContext.current
     val error = stringResource(Res.string.speech_failed)
-    val base = ScPrefs.VOICE_SERVER.value().trim().trimEnd('/')
+    val base = voiceServer(session.value)
     val warning = stringResource(Res.string.speech_warn)
     val read = stringResource(Res.string.read_aloud)
     return { text ->
@@ -78,7 +80,7 @@ private object Speech {
             var index = 0
             if (base.isNotEmpty()) {
                 try {
-                    supervisorScope {
+                    withVoiceServer(session.value, base) { coroutineScope {
                         fun fetch(part: String) = async { download(session, base, part, language) }
                         var next = fetch(parts.first())
                         while (index < parts.size) {
@@ -87,7 +89,7 @@ private object Speech {
                             play(bytes)
                             index++
                         }
-                    }
+                    } }
                     return@launch
                 } catch (failure: Exception) {
                     ensureActive()
@@ -163,6 +165,7 @@ private suspend fun download(session: SessionId, base: String, text: String, lan
                 put("voice", language)
             }.toString().toByteArray()
             connection.setFixedLengthStreamingMode(body.size)
+            connection.checkServer(session.value, base)
             connection.outputStream.use { it.write(body) }
             check(connection.responseCode in 200..299)
             connection.inputStream.use { input ->
