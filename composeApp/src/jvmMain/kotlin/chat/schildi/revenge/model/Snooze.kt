@@ -20,15 +20,20 @@ private suspend fun MatrixClient.until(id: RoomId) = getRoomAccountData(id, TYPE
         ?.takeIf { it > 0 }
 }
 
-private val changes = Mutex()
+private val changes = java.util.concurrent.ConcurrentHashMap<ScopedRoomId, Mutex>()
+private fun lock(key: ScopedRoomId) = changes.computeIfAbsent(key) { Mutex() }
 
 suspend fun MatrixClient.snooze(id: RoomId, until: Long?): Boolean =
-    changes.withLock { writeSnooze(id, until) }
+    lock(ScopedRoomId(sessionId, id)).withLock { writeSnooze(id, until) }
 
 private suspend fun MatrixClient.writeSnooze(id: RoomId, until: Long?): Boolean {
     val previous = this.until(id).getOrNull()
+    val event = if (until == null) null else getJoinedRoom(id)?.use {
+        it.liveTimeline.getLatestEventId().getOrNull()
+    }
     val result = setRoomAccountData(id, TYPE, buildJsonObject {
         until?.let { put("until", it) }
+        event?.let { put("event_id", it.value) }
     }.toString())
     if (result.isSuccess) {
         val key = ScopedRoomId(sessionId, id)
@@ -38,7 +43,7 @@ private suspend fun MatrixClient.writeSnooze(id: RoomId, until: Long?): Boolean 
     return result.isSuccess
 }
 
-private suspend fun handleSnooze(key: ScopedRoomId, deadline: Long) = changes.withLock {
+private suspend fun handleSnooze(key: ScopedRoomId, deadline: Long) = lock(key).withLock {
     val client = UiState.currentClientFor(key.sessionId) ?: return@withLock
     val pending = writes.value[key]
     val current = if (pending != null) pending.until else client.until(key.roomId).getOrNull()
@@ -50,17 +55,25 @@ private suspend fun handleSnooze(key: ScopedRoomId, deadline: Long) = changes.wi
     }
     if (deadline <= System.currentTimeMillis()) {
         client.getJoinedRoom(key.roomId)?.use { room ->
-            if (room.setImportant(true).isSuccess) client.writeSnooze(key.roomId, null)
+            if (client.until(key.roomId).getOrNull() != deadline) return@withLock
+            if (room.setImportant(true).isSuccess && client.until(key.roomId).getOrNull() == deadline) {
+                client.writeSnooze(key.roomId, null)
+            }
         }
         return@withLock
     }
     if (handled?.fullyRead == true) return@withLock
+    val raw = client.getRoomAccountData(key.roomId, TYPE).getOrNull() ?: return@withLock
+    val data = Json.parseToJsonElement(raw).jsonObject
+    if (data["until"]?.jsonPrimitive?.longOrNull != deadline) return@withLock
+    val event = data["event_id"]?.jsonPrimitive?.takeIf { it.isString && it.content.startsWith("$") }
+        ?.let { io.element.android.libraries.matrix.api.core.EventId(it.content) } ?: return@withLock
     client.getJoinedRoom(key.roomId)?.use { room ->
         if (handled == null) {
-            if (room.markAsRead(ReceiptType.READ_PRIVATE).isFailure) return@withLock
+            if (room.liveTimeline.sendReadReceipt(event, ReceiptType.READ_PRIVATE).isFailure) return@withLock
             store.rememberSnooze(key, deadline)
         }
-        if (room.markAsRead(ReceiptType.FULLY_READ).isFailure) return@withLock
+        if (room.liveTimeline.sendReadReceipt(event, ReceiptType.FULLY_READ).isFailure) return@withLock
         if (room.info().isMarkedUnread && room.setUnreadFlag(false).isFailure) return@withLock
         store.rememberSnooze(key, deadline, fullyRead = true)
     }
@@ -93,7 +106,7 @@ fun observeSnoozes(rooms: Flow<List<ScopedRoomSummary>>) = flow {
             if (result.isSuccess) observed.add(id)
             result.getOrElse { previous[id] }?.let { next[id] = it }
             if (id in remembered && id !in snapshot && result.isSuccess && id !in next) {
-                changes.withLock {
+                lock(id).withLock {
                     if (id !in writes.value) UiState.appStateStore.rememberSnooze(id, null)
                 }
             }
