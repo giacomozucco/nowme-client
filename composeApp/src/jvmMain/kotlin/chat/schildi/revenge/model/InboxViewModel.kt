@@ -29,6 +29,7 @@ import chat.schildi.revenge.flatMerge
 import chat.schildi.revenge.model.IncomingShare.applyShare
 import chat.schildi.revenge.model.invites.SeenInvitesStore
 import chat.schildi.revenge.model.conversation.MessageMetadata
+import chat.schildi.revenge.model.spaces.PSEUDO_SPACE_ID_PREFIX
 import chat.schildi.revenge.model.spaces.PSEUDO_SPACE_ID_NO_FILTER
 import chat.schildi.revenge.model.spaces.RevengeSpaceListDataSource
 import chat.schildi.revenge.model.spaces.SpaceAggregationDataSource
@@ -147,7 +148,34 @@ private data class InboxSettings(
     val selectedAccounts: Set<SessionId>,
 )
 
+enum class InboxView { Important, Normal, Archived }
+
+private fun PersistentInboxState.restoredView() =
+    InboxView.entries.firstOrNull { it.name == inboxView } ?: InboxView.Normal
+
+private fun PersistentInboxState.restoredSelection(): List<String> {
+    val first = spaceSelection.firstOrNull() ?: return emptyList()
+    // Older versions persisted functional pseudo-spaces in the network selection.
+    return if (inboxView == null && first.startsWith(PSEUDO_SPACE_ID_PREFIX) &&
+        !first.startsWith(PSEUDO_SPACE_ID_PREFIX + SpaceListDataSource.SessionIdPseudoSpaceItem.ID_PREFIX)
+    ) emptyList() else spaceSelection
+}
+
+private fun ScopedRoomSummary.isImportant(clientCounts: Boolean): Boolean {
+    val info = summary.info
+    val mentioned = if (clientCounts) info.numUnreadMentions > 0 else info.highlightCount > 0
+    val unread = if (clientCounts) {
+        info.numUnreadMessages > 0 || info.numUnreadNotifications > 0
+    } else {
+        info.unreadCount > 0 || info.notificationCount > 0
+    }
+    val direct = info.isDm || (info.isDirect && info.activeMembersCount <= 2)
+    return !info.isLowPriority && (direct || mentioned) &&
+        (mentioned || unread || info.isMarkedUnread)
+}
+
 data class RoomListState(
+    val importantCount: Int = 0,
     val rooms: ImmutableList<ScopedRoomSummary>,
     val searchTerm: String?,
 )
@@ -258,9 +286,16 @@ class InboxViewModel(
         .stateIn(viewModelScope, SharingStarted.Lazily, initialSpaces)
 
     private val _spaceSelection = MutableStateFlow<ImmutableList<String>>(
-        initialInboxState?.spaceSelection?.toPersistentList() ?: persistentListOf()
+        initialInboxState?.restoredSelection()?.toPersistentList() ?: persistentListOf()
     )
     val spaceSelection = _spaceSelection.asStateFlow()
+
+    private val _inboxView = MutableStateFlow(initialInboxState?.restoredView() ?: InboxView.Normal)
+    val inboxView = _inboxView.asStateFlow()
+
+    fun selectView(view: InboxView) {
+        _inboxView.value = view
+    }
 
     val selectedSpace = combine(
         mergedSpaces,
@@ -278,20 +313,30 @@ class InboxViewModel(
      */
     val filteredRooms = combine(
         allRooms,
-        searchTerm,
+        combine(searchTerm, inboxView, scPreferencesStore.combinedSettingFlow {
+            ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS.safeLookup(it)
+        }) { term, view, clientCounts -> Triple(term, view, clientCounts) },
         selectedSpace,
         UiState.sessionIdOrder,
         seenInvitesStore.seenInvites(),
-    ) { rooms, searchTerm, selectedSpace, sessionIdOrder, seenRoomInvites ->
+    ) { rooms, filters, selectedSpace, sessionIdOrder, seenRoomInvites ->
+        val (searchTerm, view, clientCounts) = filters
         // Only filter by spaces if search term is empty
         if (searchTerm.isNullOrBlank()) {
+            val networkRooms = selectedSpace?.applyFilter(rooms, seenRoomInvites) ?: rooms
+            val important = networkRooms.filter { it.isImportant(clientCounts) }
             RoomListState(
-                rooms = selectedSpace?.applyFilter(rooms, seenRoomInvites) ?: rooms.toPersistentList(),
+                importantCount = important.size,
+                rooms = when (view) {
+                    InboxView.Important -> important
+                    InboxView.Normal -> networkRooms.filterNot { it.summary.info.isLowPriority }
+                    InboxView.Archived -> networkRooms.filter { it.summary.info.isLowPriority }
+                }.toPersistentList(),
                 searchTerm = null,
             )
         } else {
             val lowercaseSearch = searchTerm.lowercase()
-            val searchedRooms = rooms.filter {
+            val searchedRooms = rooms.filterNot { it.summary.info.isLowPriority }.filter {
                 it.summary.info.name?.lowercase()?.contains(lowercaseSearch) == true ||
                         it.summary.info.privateRoomName?.lowercase()?.contains(lowercaseSearch) == true
             }.sortedWith(compareBy(
@@ -406,6 +451,7 @@ class InboxViewModel(
                 val lastInboxState = appStateStore.config.filterNotNull().first().lastInboxState
                 log.d { "Restoring last inbox state: ${lastInboxState != null}" }
                 if (lastInboxState != null) {
+                    _inboxView.compareAndSet(InboxView.Normal, lastInboxState.restoredView())
                     if (lastInboxState.hiddenAccounts.isNotEmpty()) {
                         hiddenAccounts.update {
                             if (it.isEmpty()) {
@@ -419,7 +465,7 @@ class InboxViewModel(
                     if (lastInboxState.spaceSelection.isNotEmpty()) {
                         _spaceSelection.update {
                             if (it.isEmpty()) {
-                                lastInboxState.spaceSelection.toPersistentList()
+                                lastInboxState.restoredSelection().toPersistentList()
                             } else {
                                 log.w { "Race condition restoring space selection from last inbox state" }
                                 it
@@ -432,9 +478,11 @@ class InboxViewModel(
         // Persist inbox state
         combine(
             spaceSelection,
-            hiddenAccounts
-        ) { spaceSelection, hiddenAccounts ->
+            hiddenAccounts,
+            inboxView,
+        ) { spaceSelection, hiddenAccounts, view ->
             PersistentInboxState(
+                inboxView = view.name,
                 spaceSelection = spaceSelection,
                 hiddenAccounts = hiddenAccounts.map { it.value }.sorted(),
             )

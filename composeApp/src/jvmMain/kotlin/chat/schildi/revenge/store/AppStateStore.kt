@@ -34,6 +34,7 @@ data class PersistentScopedRoomKey(
 
 @Serializable
 data class PersistentInboxState(
+    val inboxView: String? = null,
     val spaceSelection: List<String> = emptyList(),
     val hiddenAccounts: List<String> = emptyList(),
 )

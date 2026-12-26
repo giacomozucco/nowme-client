@@ -39,7 +39,8 @@ import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.flowOf
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_context_favorite_toggle
-import shire.res.generated.resources.action_context_low_priority_toggle
+import shire.res.generated.resources.inbox_archive
+import shire.res.generated.resources.inbox_unarchive
 import shire.res.generated.resources.action_join
 import shire.res.generated.resources.action_leave
 import shire.res.generated.resources.action_mark_as_read
@@ -124,11 +125,10 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
                 keyboardShortcut = Key.F,
             ),
             ContextMenuActionEntry(
-                Res.string.action_context_low_priority_toggle.toStringHolder(),
+                (if (summary.info.isLowPriority) Res.string.inbox_unarchive else Res.string.inbox_archive).toStringHolder(),
                 rememberVectorPainter(Icons.Default.LowPriority),
                 Action.Room.MarkLowPriority,
                 persistentListOf((!summary.info.isLowPriority).toString()),
-                decoration = ContextMenuDecoration.Toggle(summary.info.isLowPriority),
                 keyboardShortcut = Key.L,
             ),
             ContextMenuActionEntry(

@@ -10,8 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import chat.schildi.lib.preferences.ScPrefs
-import chat.schildi.revenge.preferences.value
+import chat.schildi.revenge.model.InboxView
 import chat.schildi.revenge.Destination
 import chat.schildi.revenge.LocalDestinationState
 import chat.schildi.revenge.compose.components.TopNavigation
@@ -26,12 +25,17 @@ import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.hint_search
 import shire.res.generated.resources.inbox_all_networks
-import shire.res.generated.resources.pref_space_all_rooms_title
+import shire.res.generated.resources.inbox_important
+import shire.res.generated.resources.inbox_normal
+import shire.res.generated.resources.inbox_archived
 import shire.res.generated.resources.create_room
 import shire.res.generated.resources.hint_settings
 
 @Composable
 fun InboxTopNavigation(
+    view: InboxView,
+    importantCount: Int?,
+    onView: (InboxView) -> Unit,
     spaces: List<AbstractSpaceHierarchyItem>,
     selection: List<String>,
     onSelect: (List<String>) -> Unit,
@@ -53,8 +57,28 @@ fun InboxTopNavigation(
                     destination?.navigate(Destination.CreateRoom(preferredSessionId))
                 }
             }
-            val (views, networks) = spaces.partition { it is PseudoSpaceItem && it !is SessionIdPseudoSpaceItem }
-            FilterMenu(views, selection, stringResource(Res.string.pref_space_all_rooms_title), ScPrefs.PSEUDO_SPACE_ALL_ROOMS.value(), Modifier.weight(1f), onSelect)
+            val networks = spaces.filterNot { it is PseudoSpaceItem && it !is SessionIdPseudoSpaceItem }
+            val labels = mapOf(
+                InboxView.Important to (stringResource(Res.string.inbox_important) + (importantCount?.let { " ($it)" } ?: "")),
+                InboxView.Normal to stringResource(Res.string.inbox_normal),
+                InboxView.Archived to stringResource(Res.string.inbox_archived),
+            )
+            var expanded by remember { mutableStateOf(false) }
+            Box(Modifier.weight(1f)) {
+                TextButton(onClick = { expanded = true }) {
+                    Text(labels.getValue(view), Modifier.weight(1f, fill = false),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ArrowDropDown, null)
+                }
+                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                    labels.forEach { (item, label) ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                            expanded = false
+                            onView(item)
+                        })
+                    }
+                }
+            }
             FilterMenu(networks, selection, stringResource(Res.string.inbox_all_networks), true, Modifier.weight(1f), onSelect)
         }
         TopNavigationIcon(Icons.Default.Settings, stringResource(Res.string.hint_settings)) {

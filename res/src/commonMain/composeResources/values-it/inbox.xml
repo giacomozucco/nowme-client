@@ -3,6 +3,11 @@
     <string name="pref_reverse_inbox">Elenco invertito (sperimentale)</string>
     <string name="pref_reverse_inbox_summary">Mostra le chat recenti in basso</string>
     <string name="inbox_new_activity">Nuove attività ↓</string>
+    <string name="inbox_important">Importanti</string>
+    <string name="inbox_normal">Normali</string>
+    <string name="inbox_archived">Archiviate</string>
+    <string name="inbox_archive">Archivia</string>
+    <string name="inbox_unarchive">Ripristina</string>
     <string name="inbox_all_networks">Tutte le reti</string>
     <string name="pref_space_all_rooms_title">Tutte le chat</string>
 </resources>

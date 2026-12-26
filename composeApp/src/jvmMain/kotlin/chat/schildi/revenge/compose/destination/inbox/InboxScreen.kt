@@ -155,14 +155,17 @@ fun InboxScreen(
             val iconsOnly = maxWidth < Dimens.Inbox.avatar * 3
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 val preferredSessionId = accountsSorted?.singleOrNull { it.isCurrentlyVisible }?.sessionId
+                val roomsState = viewModel.filteredRooms.collectAsState().value
                 InboxTopNavigation(
+                    view = viewModel.inboxView.collectAsState().value,
+                    importantCount = roomsState?.importantCount,
+                    onView = viewModel::selectView,
                     showCreateRoom = !reverseInbox,
                     spaces = spaces.orEmpty(),
                     selection = spaceSelection,
                     onSelect = viewModel::setSpaceSelection,
                     preferredSessionId = preferredSessionId,
                 )
-                val roomsState = viewModel.filteredRooms.collectAsState().value
                 val rooms = roomsState?.rooms
                 val roomsByRoomId = viewModel.roomsByRoomId.collectAsState().value
                 val dmsByHeroes = viewModel.dmsByHeroes.collectAsState().value
