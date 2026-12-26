@@ -95,8 +95,9 @@ fun ConversationTopNavigation(
     val focusParent = LocalFocusParent.current
     val destinationState = LocalDestinationState.current
     TopNavigation {
-        val offline = syncState == SyncState.Offline
-        if (offline || loading || syncState == SyncState.Running) {
+        // Running is the normal steady state of an active sync: show the icon only while loading or when sync is down.
+        val offline = syncState == SyncState.Offline || syncState == SyncState.Error || syncState == SyncState.Terminated
+        if (offline || loading) {
             Icon(
                 imageVector = if (offline) Icons.Default.CloudOff else Icons.Default.Sync,
                 contentDescription = stringResource(if (offline) Res.string.chat_offline else Res.string.chat_syncing),
