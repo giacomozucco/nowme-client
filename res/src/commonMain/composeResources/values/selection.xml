@@ -1,0 +1,5 @@
+<resources>
+    <string name="selection_failed">Forwarding failed. Choose a room on the same account and check the chat before retrying.</string>
+    <string name="selection_pending">Tap a room on the same account to send %1$d messages</string>
+    <string name="selection_result">Deleted %1$s, skipped %2$s from others, failed %3$s</string>
+</resources>

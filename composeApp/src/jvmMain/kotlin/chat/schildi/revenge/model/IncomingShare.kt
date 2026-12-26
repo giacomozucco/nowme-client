@@ -1,5 +1,7 @@
 package chat.schildi.revenge.model
 
+import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.core.RoomId
 import chat.schildi.resources.HardcodedStringHolder
 import chat.schildi.resources.StringResourceHolder
 import chat.schildi.revenge.actions.ActionContext
@@ -44,9 +46,12 @@ sealed interface SharedFile {
     }
 }
 
+data class ForwardBatch(val session: SessionId, val room: RoomId, val ids: List<EventId>)
+
 data class PendingShare(
     val textContent: MatrixMarkdownContent?,
     val file: SharedFile?,
+    val batch: ForwardBatch? = null,
 )
 
 /**
@@ -66,7 +71,7 @@ object IncomingShare {
     fun set(share: PendingShare) {
         _share.update { old ->
             old?.file?.let(::discardFile)
-            if (share.textContent?.text.isNullOrBlank() && share.file == null) {
+            if (share.batch == null && share.textContent?.text.isNullOrBlank() && share.file == null) {
                 null
             } else {
                 share

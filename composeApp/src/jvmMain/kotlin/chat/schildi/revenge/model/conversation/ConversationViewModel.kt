@@ -1,5 +1,7 @@
 package chat.schildi.revenge.model.conversation
 
+import chat.schildi.revenge.model.ForwardBatch
+import shire.res.generated.resources.selection_result
 import androidx.compose.foundation.text.input.insert
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextRange
@@ -2481,6 +2483,45 @@ class ConversationViewModel(
                 appMessageId?.let(::dismissMessage)
             }
         } ?: ActionResult.Failure("Could not find ${eventName?.renderSuspend() ?: "jump target"}")
+    }
+
+    private val selection = MutableStateFlow<Map<EventId, EventTimelineItem>>(emptyMap())
+    val selectedMessages = selection.asStateFlow()
+
+    fun toggleSelection(event: EventTimelineItem) {
+        val id = event.eventId ?: return
+        if (event.content is MessageContent) selection.update { it.toggleMessage(id, event) }
+    }
+
+    fun clearSelection() {
+        selection.value = emptyMap()
+    }
+
+    fun forwardSelection(messages: List<EventTimelineItem>) {
+        val batch = ForwardBatch(sessionId, roomId, messages.map { requireNotNull(it.eventId) })
+        IncomingShare.set(PendingShare(null, null, batch))
+        clearSelection()
+        UiState.openWindow(Destination.Inbox, false)
+    }
+
+    fun redactSelection(context: ActionContext, messages: List<EventTimelineItem>) {
+        val timeline = activeTimeline.value
+        val permissions = roomPermissions.value
+        val (allowed, skipped) = messages.redactionPlan(permissions?.canRedactOther == true) { it.isOwn }
+        clearSelection()
+        viewModelScope.launch(Dispatchers.IO) {
+            val deleted = allowed.count { event ->
+                (!event.isOwn || permissions?.canRedactOwn == true) &&
+                    timeline?.redactEvent(EventOrTransactionId.from(event.eventId, event.transactionId), reason = null)
+                        ?.isSuccess == true
+            }
+            context.publishMessage(AppMessage(StringResourceHolder(
+                Res.string.selection_result,
+                deleted.toString().toStringHolder(),
+                skipped.size.toString().toStringHolder(),
+                (allowed.size - deleted).toString().toStringHolder(),
+            )))
+        }
     }
 
     private fun ActionContext.redactWithConfirmation(

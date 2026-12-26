@@ -1,5 +1,7 @@
 package chat.schildi.revenge.model
 
+import chat.schildi.revenge.actions.AppMessage
+import shire.res.generated.resources.selection_failed
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import chat.schildi.revenge.preferences.RevengePrefs
@@ -881,7 +883,18 @@ class InboxViewModel(
         val share = IncomingShare.consume() ?: return
         val draftKey = DraftKey(sessionId, roomId, null)
         GlobalActionsScope.launch(Dispatchers.IO) {
-            applyShare(context, draftKey, share)
+            val batch = share.batch
+            if (batch == null) {
+                applyShare(context, draftKey, share)
+                return@launch
+            }
+            val sent = batch.session == sessionId && UiState.currentClientFor(sessionId)
+                ?.getJoinedRoom(batch.room)?.use { source ->
+                    source.liveTimeline.forwardEvents(batch.ids, listOf(roomId)).isSuccess
+                } == true
+            if (!sent) {
+                context.publishMessage(AppMessage(StringResourceHolder(Res.string.selection_failed), isError = true))
+            }
         }
     }
 
