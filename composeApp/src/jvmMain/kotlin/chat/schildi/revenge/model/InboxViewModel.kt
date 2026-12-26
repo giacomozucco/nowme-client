@@ -795,18 +795,12 @@ class InboxViewModel(
         _spaceSelection.value = selection.toImmutableList()
     }
 
-    override val windowTitle: StateFlow<ComposableStringHolder> = combine(
-        selectedSpace,
-        searchTerm,
-    ) { space, query ->
-        windowTitle(space?.name, isSearching = !query.isNullOrBlank())
+    override val windowTitle: StateFlow<ComposableStringHolder> = searchTerm.map {
+        windowTitle(isSearching = !it.isNullOrBlank())
     }.stateIn(
         viewModelScope,
         SharingStarted.Lazily,
-        windowTitle(
-            mergedSpaces.value?.resolveSelection(spaceSelection.value, followWildcards = true)?.name,
-            isSearching = !searchTerm.value.isNullOrBlank(),
-        ),
+        windowTitle(isSearching = !searchTerm.value.isNullOrBlank()),
     )
 
     override fun verifyDestination(destination: Destination) = destination is Destination.Inbox
@@ -861,11 +855,11 @@ class InboxViewModel(
     )
 
     companion object {
-        private fun windowTitle(spaceName: ComposableStringHolder?, isSearching: Boolean): ComposableStringHolder =
+        private fun windowTitle(isSearching: Boolean): ComposableStringHolder =
             if (isSearching) {
                 StringResourceHolder(Res.string.inbox_search)
             } else {
-                spaceName ?: StringResourceHolder(Res.string.inbox)
+                StringResourceHolder(Res.string.inbox)
             }
     }
 }

@@ -3,41 +3,110 @@ package chat.schildi.revenge.compose.destination.inbox
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import chat.schildi.lib.preferences.ScPrefs
+import chat.schildi.revenge.preferences.value
 import chat.schildi.revenge.Destination
 import chat.schildi.revenge.LocalDestinationState
 import chat.schildi.revenge.compose.components.TopNavigation
 import chat.schildi.revenge.compose.components.TopNavigationIcon
-import chat.schildi.revenge.compose.components.TopNavigationSearchOrTitle
+import chat.schildi.revenge.actions.LocalKeyboardActionHandler
+import chat.schildi.revenge.compose.search.LocalSearchProvider
+import chat.schildi.revenge.compose.search.SearchBar
+import chat.schildi.revenge.model.spaces.PSEUDO_SPACE_ID_NO_FILTER
+import chat.schildi.revenge.model.spaces.SpaceListDataSource.*
 import io.element.android.libraries.matrix.api.core.SessionId
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.Res
-import shire.res.generated.resources.app_title_short
+import shire.res.generated.resources.hint_search
+import shire.res.generated.resources.inbox_all_networks
+import shire.res.generated.resources.pref_space_all_rooms_title
 import shire.res.generated.resources.create_room
 import shire.res.generated.resources.hint_settings
 
 @Composable
 fun InboxTopNavigation(
-    title: String?,
+    spaces: List<AbstractSpaceHierarchyItem>,
+    selection: List<String>,
+    onSelect: (List<String>) -> Unit,
     preferredSessionId: SessionId? = null,
-    showCreate: Boolean = true,
 ) {
     TopNavigation {
-        val destinationState = LocalDestinationState.current
-        TopNavigationSearchOrTitle(title ?: stringResource(Res.string.app_title_short))
-        if (destinationState != null) {
-            if (showCreate) TopNavigationIcon(
-                Icons.Default.Add,
-                stringResource(Res.string.create_room)
-            ) {
-                destinationState.navigate(Destination.CreateRoom(preferredSessionId))
+        val destination = LocalDestinationState.current
+        val handler = LocalKeyboardActionHandler.current
+        val provider = requireNotNull(LocalSearchProvider.current)
+        if (handler.needsKeyboardSearchBar(provider).collectAsState().value) {
+            SearchBar(provider, null, Modifier.weight(1f), showClearButton = true)
+        } else {
+            TopNavigationIcon(Icons.Default.Search, stringResource(Res.string.hint_search)) {
+                handler.onSearchEnter(provider, null, "")
             }
-            TopNavigationIcon(
-                Icons.Default.Settings,
-                stringResource(Res.string.hint_settings)
-            ) {
-                destinationState.navigate(Destination.Settings())
+            TopNavigationIcon(Icons.Default.Add, stringResource(Res.string.create_room)) {
+                destination?.navigate(Destination.CreateRoom(preferredSessionId))
+            }
+            val (views, networks) = spaces.partition { it is PseudoSpaceItem && it !is SessionIdPseudoSpaceItem }
+            FilterMenu(views, selection, stringResource(Res.string.pref_space_all_rooms_title), ScPrefs.PSEUDO_SPACE_ALL_ROOMS.value(), Modifier.weight(1f), onSelect)
+            FilterMenu(networks, selection, stringResource(Res.string.inbox_all_networks), true, Modifier.weight(1f), onSelect)
+        }
+        TopNavigationIcon(Icons.Default.Settings, stringResource(Res.string.hint_settings)) {
+            destination?.navigate(Destination.Settings())
+        }
+    }
+}
+
+@Composable
+private fun FilterMenu(
+    items: List<AbstractSpaceHierarchyItem>,
+    selection: List<String>,
+    all: String,
+    showAll: Boolean,
+    modifier: Modifier,
+    onSelect: (List<String>) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var current = items.find { it.selectionId == selection.firstOrNull() }
+    for (id in selection.drop(1)) {
+        current = current?.spaces?.find { it.selectionId == id } ?: break
+    }
+    Box(modifier) {
+        TextButton(onClick = { expanded = true }) {
+            Text(current?.name?.render() ?: all, Modifier.weight(1f, fill = false),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Default.ArrowDropDown, null)
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            if (showAll) {
+                DropdownMenuItem(text = { Text(all) }, onClick = {
+                    expanded = false
+                    onSelect(listOf(PSEUDO_SPACE_ID_NO_FILTER))
+                })
+            }
+            SpaceMenuItems(items, emptyList()) {
+                expanded = false
+                onSelect(it)
             }
         }
+    }
+}
+
+@Composable
+private fun SpaceMenuItems(
+    items: List<AbstractSpaceHierarchyItem>,
+    parent: List<String>,
+    onSelect: (List<String>) -> Unit,
+) {
+    items.forEach { item ->
+        val path = parent + item.selectionId
+        DropdownMenuItem(
+            text = { Text("    ".repeat(parent.size) + item.name.render()) },
+            onClick = { onSelect(path) },
+        )
+        SpaceMenuItems(item.spaces, path, onSelect)
     }
 }

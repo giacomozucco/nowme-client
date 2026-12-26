@@ -5,16 +5,8 @@ import androidx.compose.material3.Button
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import chat.schildi.revenge.LocalDestinationState
 import kotlinx.coroutines.launch
-import shire.res.generated.resources.create_room
 import shire.res.generated.resources.inbox_new_activity
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -55,7 +47,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.preferences.value
-import chat.schildi.revenge.Anim
 import chat.schildi.revenge.Destination
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.actions.FocusRole
@@ -155,8 +146,9 @@ fun InboxScreen(
             val iconsOnly = maxWidth < Dimens.Inbox.avatar * 3
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 InboxTopNavigation(
-                    viewModel.windowTitle.collectAsState().value.render(),
-                    showCreate = !reverse,
+                    spaces = spaces.orEmpty(),
+                    selection = spaceSelection,
+                    onSelect = viewModel::setSpaceSelection,
                     preferredSessionId = accountsSorted?.singleOrNull { it.isCurrentlyVisible }?.sessionId,
                 )
                 val roomsState = viewModel.filteredRooms.collectAsState().value
@@ -167,26 +159,6 @@ fun InboxScreen(
 
                 val spaceSwipeState = rememberSpaceSwipeState()
                 val spaceSelectionState = spaces.toSelectionState(spaceSelection)
-
-                if (spaces != null) {
-                    AnimatedVisibility(
-                        visible = viewModel.showSpaceUi.collectAsState().value,
-                        enter = slideInVertically(tween(Anim.DURATION)) { -it } +
-                                expandVertically(tween(Anim.DURATION), expandFrom = Alignment.Top),
-                        exit = slideOutVertically(tween(Anim.DURATION)) { -it } +
-                                shrinkVertically(tween(Anim.DURATION), shrinkTowards = Alignment.Top),
-                    ) {
-                        SpaceSelectorRow(
-                            lazyListState = listState,
-                            spacesList = spaces,
-                            totalUnreadCounts = null, // TODO
-                            spaceSelectionHierarchy = spaceSelection,
-                            onSpaceSelected = viewModel::setSpaceSelection,
-                            modifier = Modifier,
-                            getSpaceActionProvider = viewModel::getKeyboardActionProviderForSpace,
-                        )
-                    }
-                }
 
                 if (ScPrefs.SHOW_DEV_INFOS.value()) {
                     DiagnosticsRow(Modifier.fillMaxWidth())
@@ -378,21 +350,11 @@ fun InboxScreen(
                         selectionState = spaceSelectionState,
                     )
                 }
-                if (reverse) {
+                if (reverse && pending && !rooms.isNullOrEmpty()) {
                     val scope = rememberCoroutineScope()
-                    val navigation = LocalDestinationState.current
                     Row(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-                        if (pending && !rooms.isNullOrEmpty()) {
-                            Button(onClick = { scope.launch { listState.animateScrollToItem(0) } }) {
-                                Text(stringResource(Res.string.inbox_new_activity))
-                            }
-                        }
-                        if (navigation != null) {
-                            Button(onClick = {
-                                navigation.navigate(Destination.CreateRoom(accountsSorted?.singleOrNull { it.isCurrentlyVisible }?.sessionId))
-                            }) {
-                                Text(stringResource(Res.string.create_room))
-                            }
+                        Button(onClick = { scope.launch { listState.animateScrollToItem(0) } }) {
+                            Text(stringResource(Res.string.inbox_new_activity))
                         }
                     }
                 }

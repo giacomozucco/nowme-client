@@ -860,4 +860,5 @@
     <string name="notification_channel_group_noisy_messages">Noisy chat messages</string>
     <string name="notification_channel_app_notices">App notices</string>
 
+    <string name="inbox_all_networks">All networks</string>
 </resources>
