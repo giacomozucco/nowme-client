@@ -11,4 +11,6 @@
     <string name="voice_failure">Trascrizione non riuscita. Verifica l’endpoint HTTPS.</string>
     <string name="voice_result">Trascrizione</string>
     <string name="voice_cancel">Annulla</string>
+    <string name="voice_en">Anche in inglese: %1$s</string>
+    <string name="voice_it">Anche in italiano: %1$s</string>
 </resources>

@@ -16,6 +16,8 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.*
+import chat.schildi.revenge.config.ScAppDirs
+import java.io.File
 import java.net.URI
 import javax.net.ssl.HttpsURLConnection
 import chat.schildi.resources.toStringHolder
@@ -25,7 +27,7 @@ private sealed interface State {
     data class Confirm(val endpoint: String, val voice: VoiceMessageType) : State
     data object Loading : State
     data object Failed : State
-    data class Done(val text: String) : State
+    data class Done(val text: String, val alternative: String? = null, val english: Boolean = false) : State
 }
 
 private val transcripts = mutableStateMapOf<Key, State>()
@@ -49,7 +51,10 @@ internal fun transcriptionEntry(session: SessionId, event: String, voice: VoiceM
 internal fun Transcript(event: String) {
     val key = Key(LocalSessionId.current ?: return, event)
     when (val state = transcripts[key]) {
-        null -> Unit
+        null -> LaunchedEffect(key) {
+            val cached = withContext(Dispatchers.IO) { cachedTranscript(key) }
+            if (cached != null && transcripts[key] == null) transcripts[key] = cached
+        }
         State.Loading -> LinearProgressIndicator()
         State.Failed -> Text(stringResource(Res.string.voice_failure))
         is State.Done -> {
@@ -57,7 +62,16 @@ internal fun Transcript(event: String) {
             TextButton({ open = !open }) {
                 Text((if (open) "▾ " else "▸ ") + stringResource(Res.string.voice_result))
             }
-            if (open) Text(state.text)
+            if (open) {
+                Text(state.text)
+                state.alternative?.let { other ->
+                    var expanded by remember(key) { mutableStateOf(false) }
+                    val label = if (state.english) Res.string.voice_en else Res.string.voice_it
+                    TextButton({ expanded = !expanded }) {
+                        Text(stringResource(label, if (expanded) other else "…"), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
         is State.Confirm -> AlertDialog(
             onDismissRequest = { transcripts.remove(key) },
@@ -74,9 +88,9 @@ internal fun Transcript(event: String) {
     }
 }
 
-private suspend fun transcribe(key: Key, request: State.Confirm): String {
+private suspend fun transcribe(key: Key, request: State.Confirm): State.Done {
     val uri = URI(request.endpoint)
-    require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.fragment == null)
+    require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.fragment == null && uri.query == null)
     val loader = checkNotNull(UiState.currentClientFor(key.session)).matrixMediaLoader
     val mime = request.voice.info?.mimetype?.takeIf { it.matches(Regex("audio/[a-zA-Z0-9.+-]+")) } ?: "audio/ogg"
     return loader.downloadMediaFile(
@@ -88,7 +102,7 @@ private suspend fun transcribe(key: Key, request: State.Confirm): String {
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 15000
-            connection.readTimeout = 90000
+            connection.readTimeout = 120000
             connection.requestMethod = "POST"
             connection.doOutput = true
             connection.setRequestProperty("Authorization", "Bearer $token")
@@ -102,8 +116,7 @@ private suspend fun transcribe(key: Key, request: State.Confirm): String {
             }
             check(connection.responseCode in 200..299)
             val response = connection.inputStream.bufferedReader().use { it.readText() }
-            Json.parseToJsonElement(response).jsonObject.getValue("text").jsonPrimitive.contentOrNull
-                ?.takeIf { it.isNotBlank() } ?: error("Empty transcript")
+            parseTranscript(response).also { saveTranscript(key, response) }
         } finally {
             connection.disconnect()
         }
@@ -114,12 +127,61 @@ private fun start(key: Key, state: State.Confirm) {
     transcripts[key] = State.Loading
     GlobalActionsScope.launch(Dispatchers.Main) {
         transcripts[key] = try {
-            State.Done(withContext(Dispatchers.IO) { transcribe(key, state) })
+            withContext(Dispatchers.IO) { cachedTranscript(key) ?: transcribe(key, state) }
         } catch (cancelled: CancellationException) {
             transcripts.remove(key)
             throw cancelled
         } catch (failure: Exception) {
             State.Failed
         }
+    }
+}
+
+private fun parseTranscript(response: String): State.Done {
+    val json = Json.parseToJsonElement(response).jsonObject
+    val text = json.getValue("text").jsonPrimitive.contentOrNull?.takeIf { it.isNotBlank() }
+        ?: error("Empty transcript")
+    val primary = State.Done(text)
+    val itReading = json["it"] as? JsonObject ?: return primary
+    val enReading = json["en"] as? JsonObject ?: return primary
+    fun JsonObject.reading() = get("text")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+    val italian = itReading.reading() ?: return primary
+    val english = enReading.reading() ?: return primary
+    val detected = json["detected_language"]?.jsonPrimitive?.contentOrNull
+    val pIt = itReading["avg_p"]?.jsonPrimitive?.doubleOrNull
+    val pEn = enReading["avg_p"]?.jsonPrimitive?.doubleOrNull
+    if (detected in listOf("it", "en") &&
+        (pIt == null || pEn == null || kotlin.math.abs(pIt - pEn) > 0.1)) return primary
+
+    fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter(String::isNotEmpty).toSet()
+    val a = words(italian)
+    val b = words(english)
+    if (a.intersect(b).size * 2 >= a.union(b).size) return primary
+    val showEnglish = when (text.trim()) {
+        italian -> true
+        english -> false
+        else -> detected != "en"
+    }
+    return State.Done(text, if (showEnglish) english else italian, showEnglish)
+}
+
+private fun Key.cacheFile(): File {
+    val name = java.util.UUID.nameUUIDFromBytes("${session.value}\u0000$event".toByteArray())
+    return File(File(ScAppDirs.getUserCacheDir(), "transcripts"), "$name.json")
+}
+
+private fun cachedTranscript(key: Key) = runCatching {
+    key.cacheFile().takeIf { it.isFile }?.let { parseTranscript(it.readText()) }
+}.getOrNull()
+
+@Synchronized
+private fun saveTranscript(key: Key, response: String) {
+    runCatching {
+        val file = key.cacheFile()
+        val dir = checkNotNull(file.parentFile)
+        dir.mkdirs()
+        val existing = checkNotNull(dir.listFiles()).filter { it.extension == "json" && it != file }
+        existing.sortedByDescending { it.lastModified() }.drop(499).forEach { check(it.delete()) }
+        file.writeText(response)
     }
 }

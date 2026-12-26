@@ -11,4 +11,6 @@
     <string name="voice_failure">Transcription failed. Check the HTTPS endpoint.</string>
     <string name="voice_result">Transcript</string>
     <string name="voice_cancel">Cancel</string>
+    <string name="voice_en">Also in English: %1$s</string>
+    <string name="voice_it">Also in Italian: %1$s</string>
 </resources>
