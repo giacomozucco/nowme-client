@@ -402,6 +402,10 @@ class ConversationViewModel(
 
     private val clientFlow = UiState.selectClient(sessionId, viewModelScope, loadStateHolder)
 
+    val syncState = clientFlow.flatMapLatest { client ->
+        client?.syncService?.syncState ?: flowOf(null)
+    }
+
     private val _targetEvent = MutableStateFlow<EventJumpTarget?>(EventJumpTarget.Index(0))
     val targetEvent = _targetEvent.asStateFlow()
     private val opening = MutableStateFlow(timelineParams == null || initialTargetEvent != null)

@@ -3,6 +3,8 @@ package chat.schildi.revenge.compose.destination.conversation
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Group
@@ -47,7 +49,10 @@ import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.room.CreateTimelineParams
 import kotlinx.collections.immutable.persistentListOf
 import org.jetbrains.compose.resources.painterResource
+import io.element.android.libraries.matrix.api.sync.SyncState
 import org.jetbrains.compose.resources.stringResource
+import shire.res.generated.resources.chat_offline
+import shire.res.generated.resources.chat_syncing
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_close
 import shire.res.generated.resources.action_close_unread
@@ -73,6 +78,8 @@ fun ConversationTopNavigation(
     viewModel: RoomPreviewViewModel,
     hasTimeline: Boolean,
     compact: Boolean,
+    syncState: SyncState? = null,
+    loading: Boolean = false,
 ) {
     val roomInfo = viewModel.roomInfo.collectAsState().value
     val title = if (LocalThreadId.current != null) {
@@ -88,6 +95,14 @@ fun ConversationTopNavigation(
     val focusParent = LocalFocusParent.current
     val destinationState = LocalDestinationState.current
     TopNavigation {
+        val offline = syncState == SyncState.Offline
+        if (offline || loading || syncState == SyncState.Running) {
+            Icon(
+                imageVector = if (offline) Icons.Default.CloudOff else Icons.Default.Sync,
+                contentDescription = stringResource(if (offline) Res.string.chat_offline else Res.string.chat_syncing),
+                modifier = Modifier.padding(horizontal = 4.dp).size(16.dp),
+            )
+        }
         when (viewModel.timelineParams) {
             is CreateTimelineParams.Threaded -> TopNavigationSearchOrTitle(stringResource(Res.string.thread))
             is CreateTimelineParams.PinnedOnly -> TopNavigationSearchOrTitle(stringResource(Res.string.pinned_messages))

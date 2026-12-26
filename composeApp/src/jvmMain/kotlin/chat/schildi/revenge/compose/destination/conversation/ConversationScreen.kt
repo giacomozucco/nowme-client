@@ -387,6 +387,9 @@ fun ConversationScreen(
                 ConversationTopNavigation(
                     viewModel,
                     hasTimeline = true,
+                    syncState = viewModel.syncState.collectAsState(null).value,
+                    loading = resolvingOpening || forwardPaginationStatus?.isPaginating == true ||
+                        backwardPaginationStatus?.isPaginating == true,
                     compact = this@BoxWithConstraints.maxWidth < Dimens.compactActionBarThreshold,
                 )
 

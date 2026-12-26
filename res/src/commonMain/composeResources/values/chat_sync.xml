@@ -1,0 +1,4 @@
+<resources>
+    <string name="chat_offline">Offline</string>
+    <string name="chat_syncing">Syncing…</string>
+</resources>
