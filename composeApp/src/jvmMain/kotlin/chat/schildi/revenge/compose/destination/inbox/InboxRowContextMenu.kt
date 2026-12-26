@@ -1,8 +1,6 @@
 package chat.schildi.revenge.compose.destination.inbox
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Unarchive
@@ -11,6 +9,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Window
 import androidx.compose.runtime.Composable
+import chat.schildi.revenge.compose.components.importanceEntry
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -40,8 +39,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.flowOf
 import shire.res.generated.resources.Res
-import shire.res.generated.resources.inbox_mark_important
-import shire.res.generated.resources.inbox_make_normal
 import shire.res.generated.resources.inbox_archive
 import shire.res.generated.resources.inbox_unarchive
 import shire.res.generated.resources.action_join
@@ -109,13 +106,7 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
         listOfNotNull(
             *chat.schildi.revenge.compose.components.triageEntries(key, summary.info),
             snoozeEntry(key, inboxViewModel.snoozes.collectAsState().value.active(this)),
-            ContextMenuActionEntry(
-                (if (summary.info.isFavorite) Res.string.inbox_make_normal else Res.string.inbox_mark_important).toStringHolder(),
-                rememberVectorPainter(if (summary.info.isFavorite) Icons.Default.StarBorder else Icons.Default.Star),
-                Action.Room.MarkFavorite,
-                persistentListOf((!summary.info.isFavorite).toString()),
-                keyboardShortcut = Key.I,
-            ),
+            importanceEntry(conversation = false),
             ContextMenuActionEntry(
                 (if (summary.info.isLowPriority) Res.string.inbox_unarchive else Res.string.inbox_archive).toStringHolder(),
                 rememberVectorPainter(if (summary.info.isLowPriority) Icons.Default.Unarchive else Icons.Default.Archive),

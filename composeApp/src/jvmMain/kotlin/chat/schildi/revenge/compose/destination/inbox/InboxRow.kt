@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import chat.schildi.revenge.model.isImportant
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -224,7 +225,7 @@ fun InboxRow(
                                 ScLastMessageAndIndicatorRow(viewModel, room)
                             }
                         }
-                        if (room.summary.info.isFavorite && !room.summary.info.isLowPriority) {
+                        if (room.isImportant(ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS.value())) {
                             IconButton(
                                 onClick = { makeNormal(room.key) },
                                 modifier = Modifier.size(40.dp),

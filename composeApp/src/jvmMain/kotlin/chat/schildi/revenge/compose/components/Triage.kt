@@ -4,6 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.ui.input.key.Key
+import chat.schildi.revenge.model.ScopedRoomSummary
+import chat.schildi.revenge.model.isImportant
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,36 +48,49 @@ import kotlin.math.roundToInt
 internal val speechFallback = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 internal val feedback = MutableSharedFlow<Pair<Boolean, Boolean>>(extraBufferCapacity = 4)
 
-private val madeNormal = MutableSharedFlow<Pair<ScopedRoomId, NormalUndo>>(extraBufferCapacity = 4)
+private data class MadeNormal(val key: ScopedRoomId, val undo: NormalUndo, val conversation: Boolean)
+private val madeNormal = MutableSharedFlow<MadeNormal>(extraBufferCapacity = 4)
 
-private suspend fun updateImportance(key: ScopedRoomId, important: Boolean, expected: NormalUndo? = null): Boolean {
+private suspend fun updateImportance(
+    key: ScopedRoomId, important: Boolean, conversation: Boolean, undo: NormalUndo? = null,
+) {
     val success = UiState.currentClientFor(key.sessionId)?.getRoom(key.roomId)?.use {
-        it.setImportant(important, expected) { version ->
-            if (!important) madeNormal.tryEmit(key to version)
+        it.setImportant(important, undo) { snapshot ->
+            madeNormal.tryEmit(MadeNormal(key, snapshot, conversation))
         }.isSuccess
     } == true
-    if (!success) feedback.emit(false to false)
-    return success
+    if (!success) feedback.emit(conversation to false)
 }
 
 internal fun makeNormal(key: ScopedRoomId) {
-    GlobalActionsScope.launch {
-        updateImportance(key, false)
-    }
+    GlobalActionsScope.launch { updateImportance(key, false, false) }
+}
+
+@Composable
+internal fun ScopedRoomSummary.importanceEntry(conversation: Boolean): ContextMenuCallbackEntry {
+    val important = isImportant(ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS.value())
+    return ContextMenuCallbackEntry(
+        (if (important) Res.string.inbox_make_normal else Res.string.inbox_mark_important).toStringHolder(),
+        rememberVectorPainter(if (important) Icons.Default.StarBorder else Icons.Default.Star),
+        action = {
+            GlobalActionsScope.launch { updateImportance(key, !important, conversation) }
+            ActionResult.Success()
+        },
+        keyboardShortcut = Key.I,
+    )
 }
 
 @Composable
 fun TriageFeedback(conversation: Boolean) {
     val host = remember { SnackbarHostState() }
-    if (!conversation) {
-        val message = stringResource(Res.string.inbox_made_normal)
-        val undo = stringResource(Res.string.inbox_undo)
-        LaunchedEffect(message, undo) {
-            madeNormal.collect { (key, version) ->
-                val result = host.showSnackbar(message, undo, duration = SnackbarDuration.Short)
-                if (result == SnackbarResult.ActionPerformed) {
-                    GlobalActionsScope.launch { updateImportance(key, true, version) }
-                }
+    val message = stringResource(Res.string.inbox_made_normal)
+    val undo = stringResource(Res.string.inbox_undo)
+    LaunchedEffect(message, undo, conversation) {
+        madeNormal.collect { (key, snapshot, fromChat) ->
+            if (conversation != fromChat) return@collect
+            val result = host.showSnackbar(message, undo, duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) {
+                GlobalActionsScope.launch { updateImportance(key, true, conversation, snapshot) }
             }
         }
     }

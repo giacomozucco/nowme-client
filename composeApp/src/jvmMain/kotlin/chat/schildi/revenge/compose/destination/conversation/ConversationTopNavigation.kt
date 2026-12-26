@@ -3,6 +3,9 @@ package chat.schildi.revenge.compose.destination.conversation
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import chat.schildi.revenge.compose.components.importanceEntry
+import chat.schildi.revenge.model.RevengeRoomListDataSource
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Check
@@ -69,6 +72,7 @@ import shire.res.generated.resources.pref_show_dev_infos_title_short
 import shire.res.generated.resources.pref_threaded_replies_in_main_timeline_title_short
 import shire.res.generated.resources.pref_view_hidden_events_title_short
 import shire.res.generated.resources.pref_view_redactions_title_short
+import shire.res.generated.resources.inbox_important
 import shire.res.generated.resources.room_details_title
 import shire.res.generated.resources.thread
 import shire.res.generated.resources.thread_in
@@ -283,6 +287,29 @@ fun ConversationTopNavigation(
                         }
                     }
                     if (hasTimeline) {
+                        val room = RevengeRoomListDataSource.allRooms.collectAsState(emptyList()).value
+                            .firstOrNull { it.sessionId == viewModel.sessionId && it.summary.roomId == viewModel.roomId }
+                        if (room != null) {
+                            val focusId = rememberFocusId()
+                            WithContextMenu(
+                                focusId = focusId,
+                                entries = persistentListOf(room.importanceEntry(conversation = true)),
+                            ) { openContextMenu ->
+                                TopNavigationIcon(
+                                    Icons.Default.MoreVert,
+                                    stringResource(Res.string.inbox_important),
+                                    modifier = Modifier.keyFocusable(
+                                        FocusRole.SHADOW_ITEM,
+                                        id = focusId,
+                                        actionProvider = actionProvider(primaryAction = openContextMenu),
+                                        addClickListener = false,
+                                    ),
+                                ) {
+                                    openContextMenu ?: return@TopNavigationIcon
+                                    keyHandler.executeAction(openContextMenu, destinationState)
+                                }
+                            }
+                        }
                         if (!roomInfo?.pinnedEventIds.isNullOrEmpty()) {
                             TopNavigationIcon(
                                 painterResource(Res.drawable.keep_24px),
