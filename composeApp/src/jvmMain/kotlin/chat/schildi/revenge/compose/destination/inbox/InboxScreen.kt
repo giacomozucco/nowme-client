@@ -1,6 +1,13 @@
 package chat.schildi.revenge.compose.destination.inbox
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.ui.unit.dp
+import chat.schildi.revenge.LocalDestinationState
+import shire.res.generated.resources.create_room
 import androidx.compose.material3.Button
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -125,7 +132,8 @@ fun InboxScreen(
         null
     }
 
-    val reverse = ScPrefs.REVERSE_INBOX.value() && searchQuery.isNullOrBlank()
+    val reverseInbox = ScPrefs.REVERSE_INBOX.value()
+    val reverse = reverseInbox && searchQuery.isNullOrBlank()
     val listState = rememberLazyListStateKeyed(
         reverse,
         destination,
@@ -146,11 +154,13 @@ fun InboxScreen(
         BoxWithConstraints {
             val iconsOnly = maxWidth < Dimens.Inbox.avatar * 3
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                val preferredSessionId = accountsSorted?.singleOrNull { it.isCurrentlyVisible }?.sessionId
                 InboxTopNavigation(
+                    showCreateRoom = !reverseInbox,
                     spaces = spaces.orEmpty(),
                     selection = spaceSelection,
                     onSelect = viewModel::setSpaceSelection,
-                    preferredSessionId = accountsSorted?.singleOrNull { it.isCurrentlyVisible }?.sessionId,
+                    preferredSessionId = preferredSessionId,
                 )
                 val roomsState = viewModel.filteredRooms.collectAsState().value
                 val rooms = roomsState?.rooms
@@ -276,13 +286,16 @@ fun InboxScreen(
                     } else {
                         val incomingShareHeight = remember { mutableIntStateOf(0) }
                         val extraContentPadding = LocalDensity.current.run {
-                            PaddingValues(top = incomingShareHeight.intValue.toDp())
+                            PaddingValues(
+                                top = incomingShareHeight.intValue.toDp(),
+                                bottom = if (reverseInbox) 88.dp else 0.dp,
+                            )
                         }
                         LazyColumn(
                             modifier = contentModifier.fillMaxSize(),
                             state = listState,
                             reverseLayout = reverse,
-                            contentPadding = WindowInsets.navigationBars
+                            contentPadding = WindowInsets.safeDrawing
                                 .only(WindowInsetsSides.Bottom)
                                 .asPaddingValues() + extraContentPadding
                         ) {
@@ -343,6 +356,18 @@ fun InboxScreen(
                             SideEffect {
                                 incomingShareHeight.intValue = 0
                             }
+                        }
+                    }
+
+                    if (reverseInbox) {
+                        val navigator = LocalDestinationState.current
+                        FloatingActionButton(
+                            onClick = { navigator?.navigate(Destination.CreateRoom(preferredSessionId)) },
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                                .padding(16.dp),
+                        ) {
+                            Icon(Icons.Default.Add, stringResource(Res.string.create_room))
                         }
                     }
 

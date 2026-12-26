@@ -35,6 +35,7 @@ fun InboxTopNavigation(
     spaces: List<AbstractSpaceHierarchyItem>,
     selection: List<String>,
     onSelect: (List<String>) -> Unit,
+    showCreateRoom: Boolean,
     preferredSessionId: SessionId? = null,
 ) {
     TopNavigation {
@@ -47,8 +48,10 @@ fun InboxTopNavigation(
             TopNavigationIcon(Icons.Default.Search, stringResource(Res.string.hint_search)) {
                 handler.onSearchEnter(provider, null, "")
             }
-            TopNavigationIcon(Icons.Default.Add, stringResource(Res.string.create_room)) {
-                destination?.navigate(Destination.CreateRoom(preferredSessionId))
+            if (showCreateRoom) {
+                TopNavigationIcon(Icons.Default.Add, stringResource(Res.string.create_room)) {
+                    destination?.navigate(Destination.CreateRoom(preferredSessionId))
+                }
             }
             val (views, networks) = spaces.partition { it is PseudoSpaceItem && it !is SessionIdPseudoSpaceItem }
             FilterMenu(views, selection, stringResource(Res.string.pref_space_all_rooms_title), ScPrefs.PSEUDO_SPACE_ALL_ROOMS.value(), Modifier.weight(1f), onSelect)
