@@ -92,17 +92,22 @@ private fun ask(key: ScopedRoomId, target: String, action: Request, label: Strin
             val client = checkNotNull(UiState.currentClientFor(key.sessionId))
             val source = info ?: client.getRoom(key.roomId)?.use { it.info() }
             val name = source?.name ?: key.roomId.value
+            val triage = buildJsonObject {
+                put("azione", action.wireName)
+                put("room_id", key.roomId.value)
+                put("room_name", name)
+                event?.let { put("event_id", it) }
+                put("rete", source?.bridgeState?.firstOrNull()?.protocol?.let { it.id ?: it.displayName }.orEmpty())
+                put("ultimi", chat.schildi.revenge.model.RecentMessages.get(key))
+            }
+            // The assistant reads only the plain body, so the request travels there as a fenced block;
+            // clients that render formatted_body show just the short label.
             val payload = buildJsonObject {
                 put("msgtype", "m.text")
-                put("body", "$label: $name")
-                putJsonObject("gz.triage") {
-                    put("azione", action.wireName)
-                    put("room_id", key.roomId.value)
-                    put("room_name", name)
-                    event?.let { put("event_id", it) }
-                    put("rete", source?.bridgeState?.firstOrNull()?.protocol?.let { it.id ?: it.displayName }.orEmpty())
-                    put("ultimi", chat.schildi.revenge.model.RecentMessages.get(key))
-                }
+                put("body", "$label: $name\n```gz-triage\n$triage\n```")
+                put("format", "org.matrix.custom.html")
+                put("formatted_body", "$label: " + name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                put("gz.triage", triage)
             }
             checkNotNull(client.getJoinedRoom(RoomId(target))).use {
                 it.sendRaw("m.room.message", payload.toString()).getOrThrow()
