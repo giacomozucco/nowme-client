@@ -70,7 +70,7 @@ private fun ask(key: ScopedRoomId, target: String, action: Request, info: RoomIn
                     put("room_name", name)
                     event?.let { put("event_id", it) }
                     put("rete", source?.bridgeState?.firstOrNull()?.protocol?.let { it.id ?: it.displayName }.orEmpty())
-                    putJsonArray("ultimi") {}
+                    put("ultimi", chat.schildi.revenge.model.RecentMessages.get(key))
                 }
             }
             checkNotNull(client.getJoinedRoom(RoomId(target))).use {

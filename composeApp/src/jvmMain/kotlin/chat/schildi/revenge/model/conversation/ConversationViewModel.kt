@@ -717,6 +717,7 @@ class ConversationViewModel(
     private val rawTimelineItems = activeTimelineState.map { state ->
         loadStateHolder.set(LoadCheckPoint.TimelineItems, state.asCheckpointLoadedOrPending())
         state?.items?.also { items ->
+            chat.schildi.revenge.model.RecentMessages.capture(chat.schildi.revenge.model.ScopedRoomId(sessionId, roomId), items)
             // Try resolving rendered target event ID from each of the backing timelines
             state.sourceTimelines.firstOrNull {
                 resolveTargetEvent(it, state.items)
