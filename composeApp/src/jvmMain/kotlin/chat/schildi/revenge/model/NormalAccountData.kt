@@ -7,7 +7,11 @@ import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 
 private const val TYPE = "chat.nowme.normal_until"
-private data class PendingMark(val previous: NormalMark?, val current: NormalMark?)
+private data class PendingMark(
+    val previous: Set<NormalMark?>,
+    val current: NormalMark?,
+    val started: Long = System.nanoTime(),
+)
 private val pending = MutableStateFlow<Map<ScopedRoomId, PendingMark>>(emptyMap())
 
 internal suspend fun MatrixClient.normalMark(key: ScopedRoomId): Result<NormalMark?> {
@@ -18,7 +22,10 @@ internal suspend fun MatrixClient.normalMark(key: ScopedRoomId): Result<NormalMa
             NormalMark(data["event_id"]?.jsonPrimitive?.contentOrNull, it)
         }
         // Keep a successful write visible until sync catches up.
-        if (write != null && cached == write.previous) write.current else {
+        // Undo can race the echo of both writes. Bound the wait if sync skips the intermediate value.
+        if (write != null && cached in write.previous && System.nanoTime() - write.started < 60_000_000_000L) {
+            write.current
+        } else {
             if (write != null) pending.update { if (it[key] === write) it - key else it }
             cached
         }
@@ -33,7 +40,10 @@ internal suspend fun MatrixClient.writeMark(key: ScopedRoomId, old: NormalMark?,
             put("ts", mark.ts)
         }
     }.toString()).onSuccess {
-        pending.update { it + (key to PendingMark(old, mark)) }
+        pending.update { writes ->
+            val previous = writes[key]?.previous.orEmpty() + old
+            writes + (key to PendingMark(previous, mark))
+        }
     }
 }
 
@@ -44,6 +54,7 @@ internal suspend fun MatrixClient.latestId(key: ScopedRoomId): String? =
 internal fun Flow<List<ScopedRoomSummary>>.withDismissals(): Flow<List<ScopedRoomSummary>> = flow {
     val marks = mutableMapOf<ScopedRoomId, NormalMark?>()
     val checked = mutableMapOf<ScopedRoomId, Pair<Long, String?>>()
+    var lastWrites = emptyMap<ScopedRoomId, PendingMark>()
     var lastPoll = -1L
     val ticks = flow {
         var tick = 0L
@@ -60,15 +71,18 @@ internal fun Flow<List<ScopedRoomSummary>>.withDismissals(): Flow<List<ScopedRoo
             marks.keys.retainAll(keys)
             checked.keys.retainAll(keys)
         }
+        val priorWrites = lastWrites
+        lastWrites = writes
         rooms.map { room ->
             val key = room.key
-            if (refresh || key !in marks || key in writes) {
+            if (refresh || key !in marks || priorWrites[key] !== writes[key]) {
                 UiState.currentClientFor(key.sessionId)?.normalMark(key)?.onSuccess { marks[key] = it }
             }
             val mark = marks[key] ?: return@map room
             val ts = room.summary.latestEventTimestamp
-            if (ts != null && ts > mark.ts && mark.eventId != null && checked[key]?.first != ts) {
-                checked[key] = ts to UiState.currentClientFor(key.sessionId)?.latestId(key)
+            if (ts != null && ts > mark.ts && mark.eventId != null && (checked[key]?.first != ts || (refresh && checked[key]?.second == mark.eventId))) {
+                val id = UiState.currentClientFor(key.sessionId)?.latestId(key)
+                checked[key] = ts to id
             }
             room.copy(dismissed = isDismissed(mark, ts, checked[key]?.second))
         }
