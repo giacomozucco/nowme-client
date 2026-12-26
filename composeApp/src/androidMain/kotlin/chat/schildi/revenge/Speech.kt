@@ -111,9 +111,28 @@ private object Speech {
                     it.locale.language == language && !it.isNetworkConnectionRequired &&
                         TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features
                 } else null
-                if (voice == null || reader.setVoice(voice) != TextToSpeech.SUCCESS ||
-                    text.chunked(TextToSpeech.getMaxSpeechInputLength() - 1).any {
-                        reader.speak(it, TextToSpeech.QUEUE_ADD, null, java.util.UUID.randomUUID().toString()) == TextToSpeech.ERROR
+                val parts = text.chunked(TextToSpeech.getMaxSpeechInputLength() - 1)
+                fun complete(failed: Boolean) {
+                    main.post {
+                        if (engine === reader) {
+                            reader.shutdown()
+                            engine = null
+                            current = null
+                            if (failed) Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+                val listener = object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) = Unit
+                    override fun onDone(utteranceId: String?) {
+                        if (utteranceId == parts.lastIndex.toString()) complete(false)
+                    }
+                    override fun onError(utteranceId: String?) = complete(true)
+                }
+                if (parts.isEmpty() || reader.setOnUtteranceProgressListener(listener) != TextToSpeech.SUCCESS ||
+                    voice == null || reader.setVoice(voice) != TextToSpeech.SUCCESS ||
+                    parts.withIndex().any { (index, part) ->
+                        reader.speak(part, TextToSpeech.QUEUE_ADD, null, index.toString()) == TextToSpeech.ERROR
                     }) {
                     reader.shutdown()
                     engine = null

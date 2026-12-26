@@ -1,6 +1,11 @@
 package chat.schildi.revenge.compose.composer
 
 import androidx.compose.runtime.*
+import chat.schildi.revenge.GlobalActionsScope
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import chat.schildi.revenge.model.DraftValue
 import chat.schildi.revenge.model.conversation.ConversationViewModel
 import android.media.MediaRecorder
@@ -24,8 +29,12 @@ import shire.res.generated.resources.*
 
 internal actual val voiceAvailable = android.os.Build.VERSION.SDK_INT >= 29
 
+private val recorderDispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+    Thread(task, "VoiceRecorder").apply { isDaemon = true }
+}.asCoroutineDispatcher()
+
 private class Recording(val file: File) {
-    val recorder = MediaRecorder()
+    var recorder: MediaRecorder? = null
     var start = 0L
     var x = 0f
     var y = 0f
@@ -51,15 +60,21 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
         val take = active ?: return
         active = null
         locked = false
-        val duration = elapsedRealtime() - take.start
-        val stopped = runCatching { take.recorder.stop() }.isSuccess
-        take.recorder.release()
-        if (send && stopped && duration >= 350) {
-            val levels = take.samples.chunked((take.samples.size + 99).coerceAtLeast(100) / 100).map { it.max() }
-            model.sendVoice(take.file, duration, levels, draft) { toast(error) }
-        } else {
-            take.file.delete()
-            if (send) toast(hint)
+        val released = elapsedRealtime()
+        GlobalActionsScope.launch(recorderDispatcher) {
+            val duration = released - take.start
+            val recorder = take.recorder
+            val stopped = runCatching { checkNotNull(recorder).stop() }.isSuccess
+            recorder?.release()
+            if (send && stopped && duration >= 350) {
+                val levels = take.samples.chunked((take.samples.size + 99).coerceAtLeast(100) / 100).map { it.max() }
+                withContext(Dispatchers.Main) {
+                    model.sendVoice(take.file, duration, levels, draft) { toast(error) }
+                }
+            } else {
+                take.file.delete()
+                if (send && take.start != 0L) toast(hint)
+            }
         }
     }
     DisposableEffect(model) { onDispose { finish(false) } }
@@ -76,18 +91,27 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
                     active = take
                     take.x = event.rawX
                     take.y = event.rawY
-                    take.recorder.apply {
-                        setAudioSource(MediaRecorder.AudioSource.MIC)
-                        setOutputFormat(MediaRecorder.OutputFormat.OGG)
-                        setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
-                        setAudioChannels(1)
-                        setAudioSamplingRate(48000)
-                        setAudioEncodingBitRate(32000)
-                        setOutputFile(take.file)
-                        prepare()
-                        start()
+                    GlobalActionsScope.launch(recorderDispatcher) {
+                        try {
+                            MediaRecorder().also { take.recorder = it }.apply {
+                                setAudioSource(MediaRecorder.AudioSource.MIC)
+                                setOutputFormat(MediaRecorder.OutputFormat.OGG)
+                                setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+                                setAudioChannels(1)
+                                setAudioSamplingRate(48000)
+                                setAudioEncodingBitRate(32000)
+                                setOutputFile(take.file)
+                                prepare()
+                                start()
+                            }
+                            take.start = elapsedRealtime()
+                        } catch (failure: Exception) {
+                            withContext(Dispatchers.Main) {
+                                if (active === take) finish(false)
+                                toast(error)
+                            }
+                        }
                     }
-                    take.start = elapsedRealtime()
                 } catch (failure: Exception) {
                     finish(false)
                     toast(error)
@@ -107,7 +131,10 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
         var bars by remember(take) { mutableStateOf("") }
         LaunchedEffect(take) {
             while (active === take) {
-                val level = runCatching { take.recorder.maxAmplitude }.getOrDefault(0) / 32768f
+                val level = withContext(recorderDispatcher) {
+                    runCatching { take.recorder?.maxAmplitude ?: 0 }.getOrDefault(0) / 32768f
+                }
+                if (active !== take || take.start == 0L) break
                 take.samples.add(level)
                 bars = "▮".repeat(1 + (level * 10).toInt())
                 seconds = (elapsedRealtime() - take.start) / 1000
