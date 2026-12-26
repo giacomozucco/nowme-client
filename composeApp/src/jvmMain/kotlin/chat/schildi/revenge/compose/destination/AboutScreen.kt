@@ -1,6 +1,7 @@
 package chat.schildi.revenge.compose.destination
 
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -101,7 +102,7 @@ import shire.res.generated.resources.action_show_more
 import shire.res.generated.resources.app_title_full
 import shire.res.generated.resources.empty_screen_placeholder_unexpected
 import shire.res.generated.resources.hint_app_icon
-import shire.res.generated.resources.ic_launcher
+import shire.res.generated.resources.nowme_logo
 
 @Composable
 fun AboutScreen(
@@ -293,8 +294,9 @@ private fun AboutHeader(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(
-            painterResource(Res.drawable.ic_launcher),
-            stringResource(Res.string.hint_app_icon)
+            painterResource(Res.drawable.nowme_logo),
+            stringResource(Res.string.hint_app_icon),
+            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
         )
 
         Row(
