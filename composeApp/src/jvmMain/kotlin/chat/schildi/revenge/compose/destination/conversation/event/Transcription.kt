@@ -32,7 +32,65 @@ private sealed interface State {
     data class Done(val text: String, val alternative: String? = null, val english: Boolean = false) : State
 }
 
-private val transcripts = mutableStateMapOf<Key, State>()
+private object transcripts {
+    private val values = mutableStateMapOf<Key, State>()
+    private val order = LinkedHashMap<Key, Unit>(256, 0.75f, true)
+    val jobs = mutableMapOf<Key, Job>()
+    operator fun get(key: Key): State? {
+        order[key]
+        return values[key]
+    }
+    operator fun set(key: Key, state: State) {
+        order[key] = Unit
+        values[key] = state
+        if (order.size > 200) remove(order.keys.first())
+    }
+    fun remove(key: Key) {
+        jobs.remove(key)?.cancel()
+        order.remove(key)
+        values.remove(key)
+    }
+    fun retain(ids: List<SessionId>) {
+        (order.keys + jobs.keys).filter { it.session !in ids }.forEach(::remove)
+    }
+}
+
+private fun directory(session: SessionId) =
+    java.util.UUID.nameUUIDFromBytes(session.value.toByteArray()).toString()
+
+private fun root() = File(ScAppDirs.getUserCacheDir(), "transcripts")
+
+internal suspend fun retainTranscripts(ids: List<SessionId>) {
+    withContext(Dispatchers.Main) { transcripts.retain(ids) }
+    withContext(Dispatchers.IO) {
+        val keep = ids.map(::directory)
+        synchronized(transcripts) {
+            // Legacy flat files have no recoverable session identifier.
+            root().listFiles()?.filter { it.name !in keep }?.forEach { it.deleteRecursively() }
+        }
+    }
+}
+
+internal suspend fun forgetTranscripts(session: SessionId, events: List<String>) {
+    if (events.isEmpty()) return
+    val keys = events.map { Key(session, it) }
+    withContext(Dispatchers.Main) { keys.forEach(transcripts::remove) }
+    withContext(Dispatchers.IO) {
+        synchronized(transcripts) { keys.forEach { it.cacheFile().delete() } }
+    }
+}
+
+private fun java.io.InputStream.readResponse(): String = use {
+    val bytes = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) break
+        require(bytes.size() + count <= 1_048_576)
+        bytes.write(buffer, 0, count)
+    }
+    bytes.toString("UTF-8")
+}
 
 @Composable
 internal fun transcriptionEntry(session: SessionId, event: String, voice: VoiceMessageType): ContextMenuCallbackEntry? {
@@ -54,7 +112,14 @@ internal fun Transcript(event: String) {
     val key = Key(LocalSessionId.current ?: return, event)
     when (val state = transcripts[key]) {
         null -> LaunchedEffect(key) {
-            val cached = withContext(Dispatchers.IO) { cachedTranscript(key) }
+            if (key in transcripts.jobs) return@LaunchedEffect
+            val job = currentCoroutineContext().job
+            transcripts.jobs[key] = job
+            val cached = try {
+                withContext(Dispatchers.IO) { cachedTranscript(key) }
+            } finally {
+                transcripts.jobs.remove(key, job)
+            }
             if (cached != null && transcripts[key] == null) transcripts[key] = cached
         }
         State.Loading -> LinearProgressIndicator()
@@ -90,7 +155,7 @@ internal fun Transcript(event: String) {
     }
 }
 
-private suspend fun transcribe(key: Key, request: State.Confirm): State.Done {
+private suspend fun transcribe(key: Key, request: State.Confirm, owner: Job): State.Done {
     val uri = URI(request.endpoint)
     require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.fragment == null && uri.query == null)
     val loader = checkNotNull(UiState.currentClientFor(key.session)).matrixMediaLoader
@@ -124,8 +189,14 @@ private suspend fun transcribe(key: Key, request: State.Confirm): State.Done {
                 output.write("\r\n--$boundary--\r\n".toByteArray())
             }
             check(connection.responseCode in 200..299)
-            val response = connection.inputStream.bufferedReader().use { it.readText() }
-            parseTranscript(response).also { saveTranscript(key, response) }
+            val response = connection.inputStream.readResponse()
+            parseTranscript(response).also {
+                synchronized(transcripts) {
+                    owner.ensureActive()
+                    sender.ensureActive()
+                    saveTranscript(key, response)
+                }
+            }
         } finally {
             watcher.cancel()
             connection.disconnect()
@@ -135,18 +206,31 @@ private suspend fun transcribe(key: Key, request: State.Confirm): State.Done {
 
 private fun start(key: Key, state: State.Confirm) {
     transcripts[key] = State.Loading
-    GlobalActionsScope.launch(Dispatchers.Main) {
-        transcripts[key] = try {
+    transcripts.jobs.remove(key)?.cancel()
+    val job = GlobalActionsScope.launch(Dispatchers.Main, start = CoroutineStart.LAZY) {
+        try {
             withVoiceServer(key.session.value, state.endpoint.removeSuffix("/trascrivi")) {
-                withContext(Dispatchers.IO) { cachedTranscript(key) ?: transcribe(key, state) }
+                val owner = currentCoroutineContext().job
+                val task = GlobalActionsScope.async(Dispatchers.IO) {
+                    cachedTranscript(key) ?: transcribe(key, state, owner)
+                }
+                try {
+                    transcripts[key] = withTimeoutOrNull(120_000) { task.await() } ?: State.Failed
+                } finally {
+                    task.cancel()
+                }
             }
         } catch (cancelled: CancellationException) {
-            transcripts.remove(key)
+            if (transcripts.jobs[key] === currentCoroutineContext().job) transcripts.remove(key)
             throw cancelled
         } catch (failure: Exception) {
-            State.Failed
+            transcripts[key] = State.Failed
+        } finally {
+            transcripts.jobs.remove(key, currentCoroutineContext().job)
         }
     }
+    transcripts.jobs[key] = job
+    job.start()
 }
 
 private fun parseTranscript(response: String): State.Done {
@@ -179,11 +263,11 @@ private fun parseTranscript(response: String): State.Done {
 
 private fun Key.cacheFile(): File {
     val name = java.util.UUID.nameUUIDFromBytes("${session.value}\u0000$event".toByteArray())
-    return File(File(ScAppDirs.getUserCacheDir(), "transcripts"), "$name.json")
+    return File(File(root(), directory(session)), "$name.json")
 }
 
 private fun cachedTranscript(key: Key) = runCatching {
-    key.cacheFile().takeIf { it.isFile }?.let { parseTranscript(it.readText()) }
+    key.cacheFile().takeIf { it.isFile }?.let { parseTranscript(it.inputStream().readResponse()) }
 }.getOrNull()
 
 @Synchronized

@@ -275,6 +275,7 @@ object UiState {
     }.stateIn(scope, SharingStarted.Eagerly, "")
 
     init {
+        knownSessionIds.onEach { chat.schildi.revenge.compose.destination.conversation.event.retainTranscripts(it) }.launchIn(scope)
         scope.launch {
             // Kick initial session load
             appGraph.sessionStore.getAllSessions()

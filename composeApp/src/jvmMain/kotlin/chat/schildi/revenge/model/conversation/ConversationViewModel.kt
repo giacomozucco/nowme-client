@@ -733,6 +733,10 @@ class ConversationViewModel(
     init {
         viewModelScope.launch(Dispatchers.Default) {
             activeTimelineState.filterNotNull().collectLatest { state ->
+                val redacted = state.items.mapNotNull { item ->
+                    (item as? MatrixTimelineItem.Event)?.takeIf { it.event.content is RedactedContent }?.eventId?.value
+                }
+                chat.schildi.revenge.compose.destination.conversation.event.forgetTranscripts(sessionId, redacted)
                 chat.schildi.revenge.model.RecentMessages.capture(
                     chat.schildi.revenge.model.ScopedRoomId(sessionId, roomId), state.items
                 )
