@@ -194,7 +194,10 @@ fun EventContentLayout(
                         VideoMessage(eventId, contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
                     }
                     is VoiceMessageType -> {
-                        VoiceMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
+                        androidx.compose.foundation.layout.Column {
+                            VoiceMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
+                            eventId?.let { Transcript(it.value) }
+                        }
                     }
                     is GalleryMessageType -> {
                         // TODO

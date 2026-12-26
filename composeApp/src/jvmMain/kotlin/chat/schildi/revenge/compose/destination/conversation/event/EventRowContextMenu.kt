@@ -109,6 +109,9 @@ fun EventTimelineItem.contextMenu(
     val usesKeyboard = LocalKeyboardActionHandler.current.keyboardPrimaryWithoutSettingOverride.collectAsState().value
     val threadRootId = (threadInfo() as? EventThreadInfo.ThreadResponse)?.threadRootId?.value ?: eventId?.value
     return listOfNotNull(
+        (messageContent?.type as? io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType)?.let { voice ->
+            eventId?.let { transcriptionEntry(sessionId, it.value, voice) }
+        },
         if (speech != null && !spokenText.isNullOrBlank()) chat.schildi.revenge.compose.components.ContextMenuCallbackEntry(
             Res.string.read_aloud.toStringHolder(), action = {
                 speech(spokenText)

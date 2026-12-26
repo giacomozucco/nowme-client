@@ -4,4 +4,11 @@
     <string name="voice_error">Registrazione o invio non riuscito</string>
     <string name="read_aloud">Leggi ad alta voce</string>
     <string name="speech_failed">Nessuna voce offline disponibile per questo testo</string>
+    <string name="voice_experimental">Sperimentali</string>
+    <string name="voice_endpoint">Endpoint di trascrizione</string>
+    <string name="voice_transcribe">Trascrivi</string>
+    <string name="voice_warn">Inviare audio decifrato e token di accesso Matrix a questo servizio? Procedi solo se gli affideresti il tuo account.</string>
+    <string name="voice_failure">Trascrizione non riuscita. Verifica l’endpoint HTTPS.</string>
+    <string name="voice_result">Trascrizione</string>
+    <string name="voice_cancel">Annulla</string>
 </resources>

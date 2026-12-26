@@ -6,6 +6,8 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.runBlocking
 import shire.res.generated.resources.pref_reverse_inbox
+import shire.res.generated.resources.voice_endpoint
+import shire.res.generated.resources.voice_experimental
 import shire.res.generated.resources.pref_reverse_inbox_summary
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_edit
@@ -619,6 +621,8 @@ object ScPrefs {
     val SKIKO_VSYNC = ScBoolPref("SKIKO_VSYNC", true, Res.string.pref_skiko_vsync_title, Res.string.pref_skiko_vsync_summary, requiresWindowRecreation = true, supportedOnPlatform = scPrefPlatformSupport.desktopOnly)
     val SDK_SQLITE_MAX_POOL_SIZE = ScIntPref("SDK_SQLITE_MAX_POOL_SIZE", 8, Res.string.pref_sdk_sqlite_max_pool_size_title, Res.string.pref_sdk_sqlite_max_pool_size_summary, minValue = 2, maxValue = 64)
 
+    val TRANSCRIPTION_ENDPOINT = ScStringPref("TRANSCRIPTION_ENDPOINT", "", Res.string.voice_endpoint)
+
     val devPrefs =
         ScPrefScreen("DEVELOPER", Res.string.pref_category_developer_options, null, prefs = listOf(
             DEV_QUICK_OPTIONS,
@@ -639,6 +643,7 @@ object ScPrefs {
         ))
 
     val rootPrefsAllPlatforms = ScPrefScreen("ROOT", Res.string.hint_settings, null, listOf<AbstractScPref>(
+        ScPrefScreen("EXPERIMENTAL", Res.string.voice_experimental, null, listOf(TRANSCRIPTION_ENDPOINT)),
         ScPrefScreen("GENERAL", Res.string.pref_category_general, Res.string.pref_category_general_summary, listOf(
             LOCALE,
             ASSISTANT_ROOM,
