@@ -2,4 +2,12 @@
     <string name="selection_failed">Forwarding failed. Choose a room on the same account and check the chat before retrying.</string>
     <string name="selection_pending">Tap a room on the same account to send %1$d messages</string>
     <string name="selection_result">Deleted %1$s, skipped %2$s from others, failed %3$s</string>
+    <string name="selection_exit">Exit selection</string>
+    <string name="selection_copy">Copy</string>
+    <string name="selection_forward">Forward</string>
+    <string name="selection_delete">Delete</string>
+    <string name="selection_cancel">Cancel</string>
+    <string name="selection_confirm">Delete selected messages (%1$d)?</string>
+    <string name="selection_checked">Selected message</string>
+    <string name="selection_more">Message actions</string>
 </resources>

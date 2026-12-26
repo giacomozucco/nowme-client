@@ -384,7 +384,10 @@ fun ConversationScreen(
                     target = fileDragTarget,
                 ),
             ) {
-                ConversationTopNavigation(
+                val selected = viewModel.selectedMessages.collectAsState().value
+                if (selected.isNotEmpty()) {
+                    MessageSelectionBar(viewModel, selected.values)
+                } else ConversationTopNavigation(
                     viewModel,
                     hasTimeline = true,
                     syncState = viewModel.syncState.collectAsState(null).value,

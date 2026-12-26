@@ -67,7 +67,7 @@ fun IncomingShareNoticeCard(
                     ?: stringResource(Res.string.incoming_share_pending),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                maxLines = if (share.batch == null) 1 else 3,
                 overflow = TextOverflow.Ellipsis,
             )
 

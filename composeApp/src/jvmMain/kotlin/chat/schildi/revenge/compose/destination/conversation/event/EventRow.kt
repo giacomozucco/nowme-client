@@ -1,5 +1,22 @@
 package chat.schildi.revenge.compose.destination.conversation.event
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import org.jetbrains.compose.resources.stringResource
+import shire.res.generated.resources.Res
+import shire.res.generated.resources.selection_checked
+import shire.res.generated.resources.selection_more
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -92,68 +109,100 @@ fun EventRow(
             currentThreadId,
         ),
     ) { openContextMenu ->
-        Column(
-            modifier
-                .keyFocusable(
-                    FocusRole.LIST_ITEM,
-                    focusId,
-                    actionProvider = actionProvider(
-                        keyActions = eventRowKeyboardActionProvider(
-                            viewModel,
-                            event,
-                            messageMetadata,
-                            formatInteractionState,
+        val selected = viewModel.selectedMessages.collectAsState().value
+        val selectable = event.eventId != null && event.content is MessageContent
+        val checked = event.eventId?.let { it in selected } == true
+        val handler = LocalKeyboardActionHandler.current
+        val showMenu = checked && selected.size == 1 && openContextMenu != null
+        Box {
+            Column(
+                modifier
+                    .heightIn(min = if (showMenu) 48.dp else 0.dp)
+                    .padding(start = if (showMenu) 72.dp else if (checked) 24.dp else 0.dp)
+                    .keyFocusable(
+                        FocusRole.LIST_ITEM,
+                        focusId,
+                        onLongPress = if (selectable) ({ viewModel.toggleSelection(event) }) else null,
+                        actionProvider = actionProvider(
+                            keyActions = eventRowKeyboardActionProvider(
+                                viewModel,
+                                event,
+                                messageMetadata,
+                                formatInteractionState,
+                            ),
+                            primaryAction = eventClickAction(focusId, viewModel, currentActionContext(), event),
+                            secondaryAction = openContextMenu,
+                            copyActions = eventCopyActions(event, messageMetadata),
                         ),
-                        primaryAction = eventClickAction(focusId, viewModel, currentActionContext(), event),
-                        secondaryAction = openContextMenu,
-                        copyActions = eventCopyActions(event, messageMetadata),
-                    ),
-                )
-                .background(backgroundHighlightColor, Dimens.Conversation.messageBubbleShape)
-                .drawJumpTargetDecoration(enabled = highlight == EventHighlight.JUMP_TARGET)
-                .padding(horizontal = Dimens.windowPadding)
-        ) {
-            val threadInfo = event.threadInfo()
-            EventSwipeable(focusId, event.isOwn) { modifier ->
-                EventContentLayout(
-                    eventId = event.eventId,
-                    content = event.content,
-                    messageMetadata = messageMetadata,
-                    formatInteractionState = formatInteractionState,
-                    senderId = event.sender,
-                    senderProfile = event.senderProfile,
-                    isOwn = event.isOwn,
-                    timestamp = remember(event, timestampSettings) {
-                        event.timestampOverlayContent(timestampSettings)
-                    },
-                    isSameAsPreviousSender = isSameAsPreviousSender,
-                    inReplyTo = event.inReplyTo(),
-                    threadInfo = threadInfo,
+                    )
+                    .background(backgroundHighlightColor, Dimens.Conversation.messageBubbleShape)
+                    .drawJumpTargetDecoration(enabled = highlight == EventHighlight.JUMP_TARGET)
+                    .padding(horizontal = Dimens.windowPadding)
+            ) {
+                val threadInfo = event.threadInfo()
+                EventSwipeable(focusId, event.isOwn) { modifier ->
+                    EventContentLayout(
+                        eventId = event.eventId,
+                        content = event.content,
+                        messageMetadata = messageMetadata,
+                        formatInteractionState = formatInteractionState,
+                        senderId = event.sender,
+                        senderProfile = event.senderProfile,
+                        isOwn = event.isOwn,
+                        timestamp = remember(event, timestampSettings) {
+                            event.timestampOverlayContent(timestampSettings)
+                        },
+                        isSameAsPreviousSender = isSameAsPreviousSender,
+                        inReplyTo = event.inReplyTo(),
+                        threadInfo = threadInfo,
+                        roomMembersById = roomMembersById,
+                        timelineItemDebugInfoProvider = event.timelineItemDebugInfoProvider,
+                        modifier = modifier,
+                    )
+                }
+                ReactionsRow(
+                    viewModel = viewModel,
+                    eventOrTransactionId = EventOrTransactionId.from(event.eventId, event.transactionId),
+                    reactions = event.reactions,
                     roomMembersById = roomMembersById,
-                    timelineItemDebugInfoProvider = event.timelineItemDebugInfoProvider,
-                    modifier = modifier,
-                )
-            }
-            ReactionsRow(
-                viewModel = viewModel,
-                eventOrTransactionId = EventOrTransactionId.from(event.eventId, event.transactionId),
-                reactions = event.reactions,
-                roomMembersById = roomMembersById,
-                messageIsOwn = event.isOwn,
-            )
-            if (threadInfo is EventThreadInfo.ThreadRoot && event.eventId?.value != currentThreadId?.value) {
-                ThreadRootInfoRow(
-                    threadInfo = threadInfo,
-                    sessionId = viewModel.sessionId,
-                    roomId = viewModel.roomId,
-                    eventId = event.eventId,
                     messageIsOwn = event.isOwn,
                 )
+                if (threadInfo is EventThreadInfo.ThreadRoot && event.eventId?.value != currentThreadId?.value) {
+                    ThreadRootInfoRow(
+                        threadInfo = threadInfo,
+                        sessionId = viewModel.sessionId,
+                        roomId = viewModel.roomId,
+                        eventId = event.eventId,
+                        messageIsOwn = event.isOwn,
+                    )
+                }
+                ReadReceiptsRow(
+                    receipts = event.receipts,
+                    roomMembersById = roomMembersById,
+                )
             }
-            ReadReceiptsRow(
-                receipts = event.receipts,
-                roomMembersById = roomMembersById,
-            )
+            if (selected.isNotEmpty()) {
+                // Cover nested links, reactions and media while keeping vertical scrolling available.
+                Box(Modifier.matchParentSize().background(
+                    if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent
+                ).semantics { if (selectable) this.selected = checked }.clickable {
+                    if (selectable) viewModel.toggleSelection(event)
+                })
+                if (checked) {
+                    Row(
+                        Modifier.align(Alignment.CenterStart).background(MaterialTheme.colorScheme.surface),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.CheckCircle, stringResource(Res.string.selection_checked),
+                            tint = MaterialTheme.colorScheme.primary)
+                        if (showMenu) {
+                            IconButton(onClick = { handler.openContextMenu(focusId) }) {
+                                Icon(Icons.Default.MoreVert, stringResource(Res.string.selection_more))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

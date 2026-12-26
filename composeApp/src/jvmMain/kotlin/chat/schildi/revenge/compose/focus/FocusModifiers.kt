@@ -135,6 +135,7 @@ fun Modifier.keyFocusable(
     addMouseFocusable: Boolean = role.allowsFocusable() && actionProvider.primaryAction == null,
     highlight: Boolean = false,
     shape: Shape = RectangleShape,
+    onLongPress: (() -> Unit)? = null,
     resolveBorderColor: @Composable FocusHighlightType.() -> Color = FocusHighlightType::resolveFocusableBorderColor,
 ): Modifier {
     val keyHandler = LocalKeyboardActionHandler.current
@@ -157,7 +158,7 @@ fun Modifier.keyFocusable(
         .ifNotNull(actionProvider.secondaryAction, addClickListener) { action ->
             combinedClickable(
                 enabled = enableClicks,
-                onLongClick = {
+                onLongClick = onLongPress ?: {
                     keyHandler.executeAction(action, destinationState)
                 },
             ) {
