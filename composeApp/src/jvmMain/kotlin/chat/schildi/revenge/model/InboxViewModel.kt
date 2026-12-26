@@ -163,6 +163,8 @@ private fun PersistentInboxState.restoredSelection(): List<String> {
 
 private fun ScopedRoomSummary.isImportant(clientCounts: Boolean): Boolean {
     val info = summary.info
+    if (info.isLowPriority) return false
+    if (info.isFavorite) return true
     val mentioned = if (clientCounts) info.numUnreadMentions > 0 else info.highlightCount > 0
     val unread = if (clientCounts) {
         info.numUnreadMessages > 0 || info.numUnreadNotifications > 0
@@ -170,7 +172,7 @@ private fun ScopedRoomSummary.isImportant(clientCounts: Boolean): Boolean {
         info.unreadCount > 0 || info.notificationCount > 0
     }
     val direct = info.isDm || (info.isDirect && info.activeMembersCount <= 2)
-    return !info.isLowPriority && (direct || mentioned) &&
+    return (direct || mentioned) &&
         (mentioned || unread || info.isMarkedUnread)
 }
 
@@ -324,22 +326,24 @@ class InboxViewModel(
         seenInvitesStore.seenInvites(),
     ) { (rooms, state), filters, selectedSpace, sessionIdOrder, seenRoomInvites ->
         val (searchTerm, view, clientCounts) = filters
-        // Only filter by spaces if search term is empty
+        val networkRooms = if (searchTerm.isNullOrBlank()) {
+            selectedSpace?.applyFilter(rooms, seenRoomInvites) ?: rooms
+        } else rooms
+        val important = networkRooms.filter { !state.active(it) && it.isImportant(clientCounts) }
+        val visible = when (view) {
+            InboxView.Important -> important
+            InboxView.Normal -> networkRooms.filterNot { it.summary.info.isLowPriority || it.summary.info.isFavorite }
+            InboxView.Archived -> networkRooms.filter { it.summary.info.isLowPriority }
+        }
         if (searchTerm.isNullOrBlank()) {
-            val networkRooms = selectedSpace?.applyFilter(rooms, seenRoomInvites) ?: rooms
-            val important = networkRooms.filter { !state.active(it) && it.isImportant(clientCounts) }
             RoomListState(
                 importantCount = important.size,
-                rooms = when (view) {
-                    InboxView.Important -> important
-                    InboxView.Normal -> networkRooms.filterNot { it.summary.info.isLowPriority }
-                    InboxView.Archived -> networkRooms.filter { it.summary.info.isLowPriority }
-                }.toPersistentList(),
+                rooms = visible.toPersistentList(),
                 searchTerm = null,
             )
         } else {
             val lowercaseSearch = searchTerm.lowercase()
-            val searchedRooms = rooms.filter { it.summary.info.isLowPriority == (view == InboxView.Archived) }.filter {
+            val searchedRooms = visible.filter {
                 it.summary.info.name?.lowercase()?.contains(lowercaseSearch) == true ||
                         it.summary.info.privateRoomName?.lowercase()?.contains(lowercaseSearch) == true
             }.sortedWith(compareBy(
@@ -354,6 +358,7 @@ class InboxViewModel(
                 { sessionIdOrder[it.sessionId.value] ?: Int.MAX_VALUE },
             ))
             RoomListState(
+                importantCount = important.size,
                 rooms = searchedRooms.toPersistentList(),
                 searchTerm = searchTerm,
             )

@@ -138,19 +138,19 @@ class RoomActionProvider(
         return when (action) {
             Action.Room.MarkFavorite -> {
                 val value = args.firstOrNull()?.toBooleanStrictOrNull() ?: true
-                room.setIsFavorite(value).toActionResult()
+                room.setImportant(value).toActionResult()
             }
             Action.Room.MarkLowPriority -> {
                 val value = args.firstOrNull()?.toBooleanStrictOrNull() ?: true
-                room.setIsLowPriority(value).toActionResult()
+                room.setArchived(value).toActionResult()
             }
             Action.Room.ToggleIsFavorite -> {
                 val value = !room.info().isFavorite
-                room.setIsFavorite(value).toActionResult()
+                room.setImportant(value).toActionResult()
             }
             Action.Room.ToggleIsLowPriority -> {
                 val value = !room.info().isLowPriority
-                room.setIsLowPriority(value).toActionResult()
+                room.setArchived(value).toActionResult()
             }
             Action.Room.MarkRoomUnread -> {
                 val value = args.firstOrNull()?.toBooleanStrictOrNull() ?: true
@@ -562,4 +562,18 @@ fun ActionRoomNotificationSetting.toNotificationMode(): RoomNotificationMode? {
         ActionRoomNotificationSetting.Mentions -> RoomNotificationMode.MENTIONS_AND_KEYWORDS_ONLY
         ActionRoomNotificationSetting.Mute -> RoomNotificationMode.MUTE
     }
+}
+
+internal suspend fun BaseRoom.setImportant(value: Boolean): Result<Unit> {
+    if (value && info().isLowPriority) {
+        setIsLowPriority(false).onFailure { return Result.failure(it) }
+    }
+    return setIsFavorite(value)
+}
+
+internal suspend fun BaseRoom.setArchived(value: Boolean): Result<Unit> {
+    if (value && info().isFavorite) {
+        setIsFavorite(false).onFailure { return Result.failure(it) }
+    }
+    return setIsLowPriority(value)
 }

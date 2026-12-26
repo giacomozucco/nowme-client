@@ -50,7 +50,7 @@ private suspend fun handleSnooze(key: ScopedRoomId, deadline: Long) = changes.wi
     }
     if (deadline <= System.currentTimeMillis()) {
         client.getJoinedRoom(key.roomId)?.use { room ->
-            if (room.setUnreadFlag(true).isSuccess) client.writeSnooze(key.roomId, null)
+            if (room.setImportant(true).isSuccess) client.writeSnooze(key.roomId, null)
         }
         return@withLock
     }
