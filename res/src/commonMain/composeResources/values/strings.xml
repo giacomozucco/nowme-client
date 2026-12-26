@@ -156,6 +156,7 @@
     <string name="action_jump_to_replied_to_message">Jump to replied-to message</string>
     <string name="action_jump_to_related_message">Jump to related message</string>
     <string name="action_jump_to_bottom">Jump to bottom</string>
+    <string name="action_jump_to_latest">Jump to latest</string>
     <string name="action_download">Download</string>
     <string name="action_download_and_open">Open</string>
     <string name="action_acknowledge">Acknowledge</string>

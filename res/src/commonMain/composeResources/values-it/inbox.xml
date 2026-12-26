@@ -1,4 +1,5 @@
 <resources>
+    <string name="action_jump_to_latest">Vai ai più recenti</string>
     <string name="inbox_draft_preview">Bozza: %1$s</string>
     <string name="pref_reverse_inbox">Elenco invertito (sperimentale)</string>
     <string name="pref_reverse_inbox_summary">Mostra le chat recenti in basso</string>

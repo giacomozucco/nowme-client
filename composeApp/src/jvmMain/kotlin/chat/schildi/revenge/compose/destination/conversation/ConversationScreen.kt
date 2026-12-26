@@ -100,7 +100,7 @@ import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.Res
-import shire.res.generated.resources.action_jump_to_bottom
+import shire.res.generated.resources.action_jump_to_latest
 import shire.res.generated.resources.action_jump_to_unread
 import kotlin.math.absoluteValue
 import kotlin.math.sign
@@ -287,15 +287,6 @@ fun ConversationScreen(
             initialFirstVisibleItemScrollOffset = initialListOffset.second,
         )
 
-        val timelineFitsScreen = remember { mutableStateOf(true) }
-        LaunchedEffect(listState, timelineItems) {
-            snapshotFlow {
-                listState.layoutInfo.visibleItemsInfo
-            }.collect { visible ->
-                timelineFitsScreen.value = visible.size >= timelineItems.size
-            }
-        }
-
         TimelinePaginationEffect(
             listState = listState,
             timeline = activeTimelineState?.preferredTimeline,
@@ -404,9 +395,11 @@ fun ConversationScreen(
                     // Track whether we see bottom or latest read message for jump-to-message FABs
                     val fullyReadEvent = viewModel.cachedFullyRead.collectAsState().value
                     LaunchedEffect(listState, fullyReadEvent, renderedItems, isLive) {
+                        val latestIndex = renderedItems.indexOfFirst { it.item is MatrixTimelineItem.Event }
                         snapshotFlow {
                             val visible = listState.layoutInfo.visibleItemsInfo
-                            val bottom = isLive && visible.firstOrNull()?.index?.let { it <= 1 } != false
+                            val bottom = isLive && (latestIndex < 0 || visible.isEmpty() ||
+                                    visible.any { it.index == latestIndex } || !listState.canScrollBackward)
                             // No read marker known counts as "visible" since we cannot jump to it anyway
                             val readMarker = fullyReadEvent?.readMarker == null || visible.any {
                                 fullyReadEvent.has((renderedItems.getOrNull(it.index)?.item as? MatrixTimelineItem.Event)?.eventId)
@@ -532,24 +525,23 @@ fun ConversationScreen(
                                 !fullyReadEvent.has(bottomItem?.eventId)
                         else -> false
                     }
-                    val showJumpToBottom = !isBottomVisible.value ||
-                            (activeTimelineState?.isMerged == true && timelineFitsScreen.value)
+                    val showJumpToBottom = !isBottomVisible.value
                     Column(
                         modifier = Modifier.align(Alignment.BottomEnd).padding(Dimens.windowPadding),
                         verticalArrangement = Dimens.verticalArrangement,
                     ) {
-                        val showAnyFabs = !keyHandler.keyboardPrimaryWithoutSettingOverride.collectAsState().value
+                        val showUnreadFabForInput = !keyHandler.keyboardPrimaryWithoutSettingOverride.collectAsState().value
                         TimelineJumpFab(
                             Icons.Outlined.Visibility,
                             stringResource(Res.string.action_jump_to_unread),
                             action = Action.Conversation.JumpToFullyRead,
-                            isVisible = showAnyFabs && showJumpToUnread,
+                            isVisible = showUnreadFabForInput && showJumpToUnread,
                         )
                         TimelineJumpFab(
                             Icons.Default.KeyboardArrowDown,
-                            stringResource(Res.string.action_jump_to_bottom),
+                            stringResource(Res.string.action_jump_to_latest),
                             action = Action.Conversation.JumpToBottom,
-                            isVisible = showAnyFabs && showJumpToBottom,
+                            isVisible = showJumpToBottom,
                         )
                     }
                 }
