@@ -101,6 +101,9 @@ fun EventTimelineItem.contextMenu(
     val usesKeyboard = LocalKeyboardActionHandler.current.keyboardPrimaryWithoutSettingOverride.collectAsState().value
     val threadRootId = (threadInfo() as? EventThreadInfo.ThreadResponse)?.threadRootId?.value ?: eventId?.value
     return listOfNotNull(
+        *(eventId?.let { chat.schildi.revenge.compose.components.triageEntries(
+            chat.schildi.revenge.model.ScopedRoomId(sessionId, roomId), event = it.value
+        ) } ?: emptyArray()),
         ContextMenuActionEntry(
             Res.string.action_download_and_open.toStringHolder(),
             rememberVectorPainter(Icons.Default.OpenWith),

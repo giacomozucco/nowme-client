@@ -111,6 +111,7 @@ fun ConversationScreen(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
 ) {
+    chat.schildi.revenge.compose.components.TriageFeedback(true)
     if (!destination.preferDetailsPane && requireSinglePaneLayout(DestinationEnum.ConversationDetailsSplit, ScPrefs.PREFER_CONVERSATION_DETAILS_SPLIT) { conversation ->
             Destination.ConversationDetailsMultiPane(
                 conversation = conversation,
