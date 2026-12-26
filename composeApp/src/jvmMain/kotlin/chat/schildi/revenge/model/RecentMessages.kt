@@ -40,3 +40,7 @@ internal object RecentMessages {
         }
     }
 }
+
+internal fun triagePreview(value: String) = value
+    .replace(Regex("[\\r\\n\u0085\u2028\u2029\u0060]+"), " ")
+    .take(120)

@@ -136,11 +136,13 @@ private fun ask(key: ScopedRoomId, target: String, action: Request, label: Strin
             }
             // The assistant reads only the plain body, so the request travels there as a fenced block;
             // clients that render formatted_body show just the short label.
+            val preview = chat.schildi.revenge.model.triagePreview("$label: $name")
+            val json = triage.toString().replace("`", "\\u0060")
             val payload = buildJsonObject {
                 put("msgtype", "m.text")
-                put("body", "$label: $name\n```gz-triage\n$triage\n```")
+                put("body", "$preview\n```gz-triage\n$json\n```")
                 put("format", "org.matrix.custom.html")
-                put("formatted_body", "$label: " + name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                put("formatted_body", preview.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
                 put("gz.triage", triage)
             }
             checkNotNull(client.getJoinedRoom(RoomId(target))).use {
