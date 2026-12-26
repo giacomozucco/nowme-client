@@ -59,12 +59,12 @@ private val delegateIcon by lazy {
     ImageVector.Builder("Delegate", 24.dp, 24.dp, 24f, 24f).apply {
         path(fill = SolidColor(Color.Black)) {
             moveTo(8f, 4f)
-            cubicTo(3f, 4f, 3f, 12f, 8f, 12f)
-            cubicTo(13f, 12f, 13f, 4f, 8f, 4f)
+            curveTo(3f, 4f, 3f, 12f, 8f, 12f)
+            curveTo(13f, 12f, 13f, 4f, 8f, 4f)
             close()
             moveTo(1f, 20f)
             lineTo(1f, 17f)
-            cubicTo(1f, 12f, 15f, 12f, 15f, 17f)
+            curveTo(1f, 12f, 15f, 12f, 15f, 17f)
             lineTo(15f, 20f)
             close()
             moveTo(14f, 8f)
