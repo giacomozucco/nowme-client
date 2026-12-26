@@ -88,11 +88,8 @@
     <string name="action_join">加入</string>
     <string name="action_reject">拒绝</string>
     <string name="action_reject_invite">拒绝邀请</string>
-    <string name="action_context_favorite_toggle">星标</string>
-    <string name="action_context_low_priority_toggle">低优先级</string>
     <string name="action_mark_as_read">标为已读</string>
     <string name="action_mark_as_read_private">标为已读（不告知对方）</string>
-    <string name="action_mark_as_unread">取消已读</string>
     <string name="action_leave">离开该聊天</string>
     <string name="action_reply">回复</string>
     <string name="action_edit">编辑</string>

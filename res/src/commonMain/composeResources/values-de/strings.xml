@@ -32,10 +32,7 @@
     <string name="action_add_attachment">Anhang hinzufügen</string>
     <string name="action_clear_attachment">Anhang entfernen</string>
     <string name="action_join">Beitreten</string>
-    <string name="action_context_favorite_toggle">Favorit</string>
-    <string name="action_context_low_priority_toggle">Niedrige Priorität</string>
     <string name="action_mark_as_read">Als gelesen markieren</string>
-    <string name="action_mark_as_unread">Als ungelesen markieren</string>
     <string name="action_leave">Verlassen</string>
     <string name="action_reply">Antworten</string>
     <string name="action_edit">Bearbeiten</string>

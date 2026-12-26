@@ -104,11 +104,8 @@
     <string name="action_join">Bli med i</string>
     <string name="action_reject">Avvis</string>
     <string name="action_reject_invite">Avvis invitasjon</string>
-    <string name="action_context_favorite_toggle">Favoritt</string>
-    <string name="action_context_low_priority_toggle">Låg prioritet</string>
     <string name="action_mark_as_read">Marker som lest</string>
     <string name="action_mark_as_read_private">Marker som lest (personleg)</string>
-    <string name="action_mark_as_unread">Marker som ulest</string>
     <string name="action_mark_as_read_type_read_receipt_public">Delt lesestadfesting</string>
     <string name="action_mark_as_read_type_read_receipt_private">Personleg lesestadfesting</string>
     <string name="action_mark_as_read_type_read_marker">Marker som fullstendig lest</string>

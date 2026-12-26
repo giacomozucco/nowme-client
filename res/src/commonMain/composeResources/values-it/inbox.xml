@@ -8,7 +8,16 @@
     <string name="inbox_normal">Normali</string>
     <string name="inbox_archived">Archiviate</string>
     <string name="inbox_archive">Archivia</string>
-    <string name="inbox_unarchive">Ripristina</string>
+    <string name="inbox_unarchive">Togli dall’archivio</string>
     <string name="inbox_all_networks">Tutte le reti</string>
     <string name="pref_space_all_rooms_title">Tutte le chat</string>
+    <string name="inbox_mark_important">Segna come importante</string>
+    <string name="inbox_make_normal">Rendi normale</string>
+    <string name="inbox_invite_unseen">Segna invito come non visto</string>
+    <string name="action_mark_as_read">Segna come letta</string>
+    <string name="pseudo_space_favorites">Importanti</string>
+    <string name="pref_pin_favorites_title">Fissa le chat importanti</string>
+    <string name="pref_pin_favorites_summary">Mostra in cima le chat segnate come importanti</string>
+    <string name="pref_bury_low_priority_title">Chat archiviate in fondo</string>
+    <string name="pref_bury_low_priority_summary">Mostra le chat archiviate in fondo alla lista</string>
 </resources>

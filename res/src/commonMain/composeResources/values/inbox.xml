@@ -3,4 +3,7 @@
     <string name="pref_reverse_inbox">Reverse inbox (experimental)</string>
     <string name="pref_reverse_inbox_summary">Show recent chats at the bottom</string>
     <string name="inbox_new_activity">New activity ↓</string>
+    <string name="inbox_mark_important">Mark as important</string>
+    <string name="inbox_make_normal">Make normal</string>
+    <string name="inbox_invite_unseen">Mark invitation as unseen</string>
 </resources>

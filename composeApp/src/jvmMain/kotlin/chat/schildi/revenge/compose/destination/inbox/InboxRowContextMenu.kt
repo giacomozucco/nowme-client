@@ -1,9 +1,11 @@
 package chat.schildi.revenge.compose.destination.inbox
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
-import androidx.compose.material.icons.filled.LowPriority
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Visibility
@@ -38,13 +40,14 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.flowOf
 import shire.res.generated.resources.Res
-import shire.res.generated.resources.action_context_favorite_toggle
+import shire.res.generated.resources.inbox_mark_important
+import shire.res.generated.resources.inbox_make_normal
 import shire.res.generated.resources.inbox_archive
 import shire.res.generated.resources.inbox_unarchive
 import shire.res.generated.resources.action_join
 import shire.res.generated.resources.action_leave
 import shire.res.generated.resources.action_mark_as_read
-import shire.res.generated.resources.action_mark_as_unread
+import shire.res.generated.resources.inbox_invite_unseen
 import shire.res.generated.resources.action_navigate_in_new_window
 import shire.res.generated.resources.action_notifications
 import shire.res.generated.resources.action_notifications_all
@@ -75,7 +78,7 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
                 keyboardShortcut = Key.S,
             ).takeIf { !isInviteSeen },
             ContextMenuActionEntry(
-                Res.string.action_mark_as_unread.toStringHolder(),
+                Res.string.inbox_invite_unseen.toStringHolder(),
                 rememberVectorPainter(Icons.Default.Visibility),
                 Action.Room.MarkInviteSeen,
                 actionArgs = persistentListOf("false"),
@@ -107,32 +110,25 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
             *chat.schildi.revenge.compose.components.triageEntries(key, summary.info),
             snoozeEntry(key, inboxViewModel.snoozes.collectAsState().value.active(this)),
             ContextMenuActionEntry(
+                (if (summary.info.isFavorite) Res.string.inbox_make_normal else Res.string.inbox_mark_important).toStringHolder(),
+                rememberVectorPainter(if (summary.info.isFavorite) Icons.Default.StarBorder else Icons.Default.Star),
+                Action.Room.MarkFavorite,
+                persistentListOf((!summary.info.isFavorite).toString()),
+                keyboardShortcut = Key.I,
+            ),
+            ContextMenuActionEntry(
+                (if (summary.info.isLowPriority) Res.string.inbox_unarchive else Res.string.inbox_archive).toStringHolder(),
+                rememberVectorPainter(if (summary.info.isLowPriority) Icons.Default.Unarchive else Icons.Default.Archive),
+                Action.Room.MarkLowPriority,
+                persistentListOf((!summary.info.isLowPriority).toString()),
+                keyboardShortcut = Key.L,
+            ),
+            ContextMenuActionEntry(
                 Res.string.action_mark_as_read.toStringHolder(),
                 rememberVectorPainter(Icons.Default.Visibility),
                 Action.Room.MarkRoomRead,
                 keyboardShortcut = Key.R,
             ).takeIf { unreadCounts.hasUnread() },
-            ContextMenuActionEntry(
-                Res.string.action_mark_as_unread.toStringHolder(),
-                rememberVectorPainter(Icons.Default.Visibility),
-                Action.Room.MarkRoomUnread,
-                keyboardShortcut = Key.U,
-            ).takeIf { unreadCounts.canMarkUnread() },
-            ContextMenuActionEntry(
-                Res.string.action_context_favorite_toggle.toStringHolder(),
-                rememberVectorPainter(Icons.Default.Favorite),
-                Action.Room.MarkFavorite,
-                persistentListOf((!summary.info.isFavorite).toString()),
-                decoration = ContextMenuDecoration.Toggle(summary.info.isFavorite),
-                keyboardShortcut = Key.F,
-            ),
-            ContextMenuActionEntry(
-                (if (summary.info.isLowPriority) Res.string.inbox_unarchive else Res.string.inbox_archive).toStringHolder(),
-                rememberVectorPainter(Icons.Default.LowPriority),
-                Action.Room.MarkLowPriority,
-                persistentListOf((!summary.info.isLowPriority).toString()),
-                keyboardShortcut = Key.L,
-            ),
             ContextMenuActionEntry(
                 Res.string.action_navigate_in_new_window.toStringHolder(),
                 rememberVectorPainter(Icons.Default.Window),

@@ -40,10 +40,7 @@
     <string name="action_join">Dołącz</string>
     <string name="action_reject">Odrzuć</string>
     <string name="action_reject_invite">Odrzuć zaproszenie</string>
-    <string name="action_context_favorite_toggle">Ulubione</string>
-    <string name="action_context_low_priority_toggle">Niski priorytet</string>
     <string name="action_mark_as_read">Zaznacz jako odczytane</string>
-    <string name="action_mark_as_unread">Zaznacz jako nieodczytane</string>
     <string name="action_leave">Opuść</string>
     <string name="action_reply">Odpowiedz</string>
     <string name="action_edit">Edytuj</string>
