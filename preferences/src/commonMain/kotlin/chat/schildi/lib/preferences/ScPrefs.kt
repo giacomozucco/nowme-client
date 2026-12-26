@@ -645,6 +645,7 @@ object ScPrefs {
                 FONT_SCALE,
             )),
             ScPrefCategory("GENERAL_APPEARANCE", Res.string.pref_category_general_appearance, null, listOf(
+                REVERSE_INBOX,
                 THEME_FOLLOW_SYSTEM,
                 THEME_DARK,
                 BLACK_THEME,
@@ -658,7 +659,6 @@ object ScPrefs {
                 )),
             )),
             ScPrefCategory("MODERATION_SAFETY", Res.string.pref_category_moderation_safety, null, listOf(
-                REVERSE_INBOX,
                 HIDE_INVITE_AVATARS,
                 HIDE_MEDIA,
             )),
