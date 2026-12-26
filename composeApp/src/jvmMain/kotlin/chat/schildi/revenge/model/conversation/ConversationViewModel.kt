@@ -606,7 +606,14 @@ class ConversationViewModel(
             val items = live.timelineState.filterNotNull().first().items
             fun containsEvent(candidate: EventId) =
                 items.any { (it as? MatrixTimelineItem.Event)?.eventId == candidate }
-            val local = if (containsEvent(id)) id else room.liveTimeline.resolveEventToRendered(id)?.takeIf(::containsEvent)
+            val hideReplies = settings.preferHideThreadedEvents
+                ?: !ScPrefs.THREAD_REPLIES_IN_MAIN_TIMELINE.defaultValue
+            val local = when {
+                containsEvent(id) -> id
+                // A hidden thread reply can resolve to an unrelated preceding event.
+                initialTargetEvent != null && hideReplies -> null
+                else -> room.liveTimeline.resolveEventToRendered(id)?.takeIf(::containsEvent)
+            }
             if (!opening.value) return@transformLatest
             if (local != null) {
                 _targetEvent.value = EventJumpTarget.Event(local, highlight = initialTargetEvent != null)
@@ -620,8 +627,6 @@ class ConversationViewModel(
             var replacement: ScTimelineController? = null
             var installed = false
             try {
-                val hideReplies = settings.preferHideThreadedEvents
-                    ?: !ScPrefs.THREAD_REPLIES_IN_MAIN_TIMELINE.defaultValue
                 val thread = if (initialTargetEvent != null && hideReplies) {
                     room.threadRootIdForEvent(id).getOrNull()
                 } else null
@@ -691,24 +696,6 @@ class ConversationViewModel(
         state?.items
     }.stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    init {
-        viewModelScope.launch(Dispatchers.Default) {
-            activeTimelineState.filterNotNull().collectLatest { state ->
-                chat.schildi.revenge.model.RecentMessages.capture(
-                    chat.schildi.revenge.model.ScopedRoomId(sessionId, roomId), state.items
-                )
-            }
-        }
-        viewModelScope.launch(Dispatchers.Default) {
-            combine(activeTimelineState, targetEvent) { state, _ -> state }.filterNotNull().collectLatest { state ->
-                state.sourceTimelines.firstOrNull { resolveTargetEvent(it, state.items) }
-                if (state.items.isNotEmpty() && cachedFullyRead.value?.awaitingRender == true) {
-                    refetchFullyRead(state)
-                }
-            }
-        }
-    }
-
     val activeTimeline = activeTimelineState.map { it?.preferredTimeline }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -742,6 +729,24 @@ class ConversationViewModel(
 
     private val _cachedFullyRead = MutableStateFlow<FullyReadEventState?>(null)
     val cachedFullyRead = _cachedFullyRead.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.Default) {
+            activeTimelineState.filterNotNull().collectLatest { state ->
+                chat.schildi.revenge.model.RecentMessages.capture(
+                    chat.schildi.revenge.model.ScopedRoomId(sessionId, roomId), state.items
+                )
+            }
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            combine(activeTimelineState, targetEvent) { state, _ -> state }.filterNotNull().collectLatest { state ->
+                state.sourceTimelines.firstOrNull { resolveTargetEvent(it, state.items) }
+                if (state.items.isNotEmpty() && cachedFullyRead.value?.awaitingRender == true) {
+                    refetchFullyRead(state)
+                }
+            }
+        }
+    }
 
     private suspend fun refetchFullyRead(
         timelineState: TimelineItemsState? = activeTimelineState.value,
