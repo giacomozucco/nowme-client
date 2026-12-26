@@ -62,7 +62,7 @@ class DefaultScPreferencesStore() : ScRevengePreferencesStore {
             override suspend fun shouldMigrate(currentData: Preferences) = old in currentData
             override suspend fun migrate(currentData: Preferences): Preferences {
                 val prefs = currentData.toMutablePreferences()
-                val endpoint = prefs.remove(old)?.trim().orEmpty()
+                val endpoint = prefs.remove(old)?.trim()?.trimEnd('/').orEmpty()
                 val key = ScPrefs.VOICE_SERVER.key
                 if (key !in prefs) {
                     prefs[key] = if (endpoint.endsWith("/trascrivi")) endpoint.removeSuffix("/trascrivi") else ""
