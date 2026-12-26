@@ -1185,6 +1185,24 @@ class ConversationViewModel(
         }
     }
 
+    fun sendVoice(file: File, durationMs: Long, levels: List<Float>, draft: DraftValue, failed: () -> Unit) {
+        val timeline = activeTimeline.value
+        GlobalActionsScope.launch(Dispatchers.IO) {
+            try {
+                val info = io.element.android.libraries.matrix.api.media.AudioInfo(durationMs.milliseconds, file.length(), "audio/ogg")
+                checkNotNull(timeline).sendVoiceMessage(file, info, levels, draft.inReplyTo?.eventId)
+                    .getOrThrow().await().getOrThrow()
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    if (draft.inReplyTo != null && composerState.value === draft) clearComposer()
+                }
+            } catch (error: Exception) {
+                failed()
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
     override fun sendMessage(context: ActionContext): ActionResult {
         draftKey ?: return ActionResult.Inapplicable
         val currentTimeline = activeTimeline.value

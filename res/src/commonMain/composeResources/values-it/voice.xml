@@ -1,0 +1,5 @@
+<resources>
+    <string name="voice_hold">Tieni premuto per registrare. Scorri a sinistra per annullare o in alto per bloccare.</string>
+    <string name="voice_permission">Consenti il microfono nelle impostazioni per registrare vocali.</string>
+    <string name="voice_error">Registrazione o invio non riuscito</string>
+</resources>

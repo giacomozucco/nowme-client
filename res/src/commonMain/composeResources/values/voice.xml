@@ -1,0 +1,5 @@
+<resources>
+    <string name="voice_hold">Hold to record. Slide left to cancel or up to lock.</string>
+    <string name="voice_permission">Allow microphone access in Settings to record voice messages.</string>
+    <string name="voice_error">Recording or upload failed</string>
+</resources>

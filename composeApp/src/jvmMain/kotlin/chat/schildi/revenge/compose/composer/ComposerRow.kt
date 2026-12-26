@@ -331,6 +331,10 @@ fun ComposerRow(
                 } else if (draftState.type.needsClearButton() && draftState.isEmpty()) {
                     ClearButton(onClick = viewModel::clearComposer)
                 } else {
+                    val conversation = viewModel as? chat.schildi.revenge.model.conversation.ConversationViewModel
+                    if (conversation != null && draftState.type == DraftType.TEXT && draftState.isEmpty() && voiceAvailable) {
+                        VoiceButton(conversation, draftState)
+                    } else
                     SendButton(
                         enabled = draftState.canSend() && !isSendInProgress && bodyValidationError == null,
                         onClick = { viewModel.sendMessage(actionContext) }
@@ -590,3 +594,7 @@ fun formattedMessagePreview(
     }
     return preview.value ?: MatrixBodyParseResult(rawBody)
 }
+
+internal expect val voiceAvailable: Boolean
+@Composable
+internal expect fun VoiceButton(model: chat.schildi.revenge.model.conversation.ConversationViewModel, draft: DraftValue)
