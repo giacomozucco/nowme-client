@@ -156,6 +156,7 @@ class RoomListDataSource(
     }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
+        .withDismissals()
         .shareIn(
             scope = scope,
             started = SharingStarted.WhileSubscribed(

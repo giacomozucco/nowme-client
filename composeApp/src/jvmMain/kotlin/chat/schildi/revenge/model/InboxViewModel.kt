@@ -90,6 +90,7 @@ data class ScopedRoomSummary(
     val latestEventMessageMetadata: MessageMetadata?,
     val draftPreview: String? = null,
     val activityTime: Long? = summary.latestEventTimestamp,
+    val dismissed: Boolean = false,
 ) {
     val key = ScopedRoomKey(sessionId, summary.roomId)
 }
@@ -161,10 +162,11 @@ private fun PersistentInboxState.restoredSelection(): List<String> {
     ) emptyList() else spaceSelection
 }
 
-private fun ScopedRoomSummary.isImportant(clientCounts: Boolean): Boolean {
+internal fun ScopedRoomSummary.isImportant(clientCounts: Boolean): Boolean {
     val info = summary.info
     if (info.isLowPriority) return false
     if (info.isFavorite) return true
+    if (dismissed) return false
     val mentioned = if (clientCounts) info.numUnreadMentions > 0 else info.highlightCount > 0
     val unread = if (clientCounts) {
         info.numUnreadMessages > 0 || info.numUnreadNotifications > 0

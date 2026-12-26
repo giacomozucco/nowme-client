@@ -1,0 +1,76 @@
+package chat.schildi.revenge.model
+
+import chat.schildi.revenge.UiState
+import io.element.android.libraries.matrix.api.MatrixClient
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.*
+import kotlinx.serialization.json.*
+
+private const val TYPE = "chat.nowme.normal_until"
+private data class PendingMark(val previous: NormalMark?, val current: NormalMark?)
+private val pending = MutableStateFlow<Map<ScopedRoomId, PendingMark>>(emptyMap())
+
+internal suspend fun MatrixClient.normalMark(key: ScopedRoomId): Result<NormalMark?> {
+    val write = pending.value[key]
+    return getRoomAccountData(key.roomId, TYPE).mapCatching { raw ->
+        val data = raw?.let { Json.parseToJsonElement(it).jsonObject }
+        val cached = data?.get("ts")?.jsonPrimitive?.longOrNull?.let {
+            NormalMark(data["event_id"]?.jsonPrimitive?.contentOrNull, it)
+        }
+        // Keep a successful write visible until sync catches up.
+        if (write != null && cached == write.previous) write.current else {
+            if (write != null) pending.update { if (it[key] === write) it - key else it }
+            cached
+        }
+    }
+}
+
+internal suspend fun MatrixClient.writeMark(key: ScopedRoomId, old: NormalMark?, mark: NormalMark?): Result<Unit> {
+    if (old == mark) return Result.success(Unit)
+    return setRoomAccountData(key.roomId, TYPE, buildJsonObject {
+        if (mark != null) {
+            put("event_id", mark.eventId)
+            put("ts", mark.ts)
+        }
+    }.toString()).onSuccess {
+        pending.update { it + (key to PendingMark(old, mark)) }
+    }
+}
+
+internal suspend fun MatrixClient.latestId(key: ScopedRoomId): String? =
+    getJoinedRoom(key.roomId)?.use { it.liveTimeline.getLatestEventId().getOrNull()?.value }
+
+// Poll the local SDK cache for changes from other devices, as for snoozes.
+internal fun Flow<List<ScopedRoomSummary>>.withDismissals(): Flow<List<ScopedRoomSummary>> = flow {
+    val marks = mutableMapOf<ScopedRoomId, NormalMark?>()
+    val checked = mutableMapOf<ScopedRoomId, Pair<Long, String?>>()
+    var lastPoll = -1L
+    val ticks = flow {
+        var tick = 0L
+        while (true) {
+            emit(tick++)
+            delay(30_000)
+        }
+    }
+    combine(this@withDismissals, ticks, pending) { rooms, tick, writes ->
+        val refresh = tick != lastPoll
+        lastPoll = tick
+        if (refresh) {
+            val keys = rooms.mapTo(mutableSetOf()) { it.key }
+            marks.keys.retainAll(keys)
+            checked.keys.retainAll(keys)
+        }
+        rooms.map { room ->
+            val key = room.key
+            if (refresh || key !in marks || key in writes) {
+                UiState.currentClientFor(key.sessionId)?.normalMark(key)?.onSuccess { marks[key] = it }
+            }
+            val mark = marks[key] ?: return@map room
+            val ts = room.summary.latestEventTimestamp
+            if (ts != null && ts > mark.ts && mark.eventId != null && checked[key]?.first != ts) {
+                checked[key] = ts to UiState.currentClientFor(key.sessionId)?.latestId(key)
+            }
+            room.copy(dismissed = isDismissed(mark, ts, checked[key]?.second))
+        }
+    }.collect { emit(it) }
+}
