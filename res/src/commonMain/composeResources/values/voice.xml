@@ -5,7 +5,7 @@
     <string name="read_aloud">Read aloud</string>
     <string name="speech_failed">No offline voice available for this text</string>
     <string name="voice_experimental">Experimental</string>
-    <string name="voice_endpoint">Transcription endpoint</string>
+    <string name="voice_endpoint">Voice server</string>
     <string name="voice_transcribe">Transcribe</string>
     <string name="voice_warn">Send decrypted audio and your Matrix access token to this service? Only proceed if you trust it with your account.</string>
     <string name="voice_failure">Transcription failed. Check the HTTPS endpoint.</string>

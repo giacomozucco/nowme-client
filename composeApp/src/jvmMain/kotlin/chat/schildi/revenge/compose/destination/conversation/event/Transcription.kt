@@ -32,12 +32,14 @@ private val transcripts = mutableStateMapOf<Key, State>()
 
 @Composable
 internal fun transcriptionEntry(session: SessionId, event: String, voice: VoiceMessageType): ContextMenuCallbackEntry? {
-    val endpoint = ScPrefs.TRANSCRIPTION_ENDPOINT.value().trim()
+    val endpoint = ScPrefs.VOICE_SERVER.value().trim().trimEnd('/')
     val key = Key(session, event)
     if (endpoint.isEmpty() || transcripts[key] is State.Done) return null
     return ContextMenuCallbackEntry(Res.string.voice_transcribe.toStringHolder(), action = {
         if (transcripts[key] == null || transcripts[key] == State.Failed) {
-            transcripts[key] = State.Confirm(endpoint, voice)
+            val request = State.Confirm("$endpoint/trascrivi", voice)
+            if (endpoint == ScPrefs.DEFAULT_VOICE_SERVER) start(key, request)
+            else transcripts[key] = request
         }
         ActionResult.Success()
     })
@@ -65,19 +67,7 @@ internal fun Transcript(event: String) {
             },
             confirmButton = {
                 TextButton({
-                    if (transcripts[key] === state) {
-                        transcripts[key] = State.Loading
-                        GlobalActionsScope.launch(Dispatchers.Main) {
-                            transcripts[key] = try {
-                                State.Done(withContext(Dispatchers.IO) { transcribe(key, state) })
-                            } catch (cancelled: CancellationException) {
-                                transcripts.remove(key)
-                                throw cancelled
-                            } catch (failure: Exception) {
-                                State.Failed
-                            }
-                        }
-                    }
+                    if (transcripts[key] === state) start(key, state)
                 }) { Text(stringResource(Res.string.voice_transcribe)) }
             }
         )
@@ -116,6 +106,20 @@ private suspend fun transcribe(key: Key, request: State.Confirm): String {
                 ?.takeIf { it.isNotBlank() } ?: error("Empty transcript")
         } finally {
             connection.disconnect()
+        }
+    }
+}
+
+private fun start(key: Key, state: State.Confirm) {
+    transcripts[key] = State.Loading
+    GlobalActionsScope.launch(Dispatchers.Main) {
+        transcripts[key] = try {
+            State.Done(withContext(Dispatchers.IO) { transcribe(key, state) })
+        } catch (cancelled: CancellationException) {
+            transcripts.remove(key)
+            throw cancelled
+        } catch (failure: Exception) {
+            State.Failed
         }
     }
 }

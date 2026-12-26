@@ -621,7 +621,8 @@ object ScPrefs {
     val SKIKO_VSYNC = ScBoolPref("SKIKO_VSYNC", true, Res.string.pref_skiko_vsync_title, Res.string.pref_skiko_vsync_summary, requiresWindowRecreation = true, supportedOnPlatform = scPrefPlatformSupport.desktopOnly)
     val SDK_SQLITE_MAX_POOL_SIZE = ScIntPref("SDK_SQLITE_MAX_POOL_SIZE", 8, Res.string.pref_sdk_sqlite_max_pool_size_title, Res.string.pref_sdk_sqlite_max_pool_size_summary, minValue = 2, maxValue = 64)
 
-    val TRANSCRIPTION_ENDPOINT = ScStringPref("TRANSCRIPTION_ENDPOINT", "", Res.string.voice_endpoint)
+    const val DEFAULT_VOICE_SERVER = "https://gz-vm.tail37de5f.ts.net/_gz/voce"
+    val VOICE_SERVER = ScStringPref("VOICE_SERVER", DEFAULT_VOICE_SERVER, Res.string.voice_endpoint)
 
     val devPrefs =
         ScPrefScreen("DEVELOPER", Res.string.pref_category_developer_options, null, prefs = listOf(
@@ -643,7 +644,7 @@ object ScPrefs {
         ))
 
     val rootPrefsAllPlatforms = ScPrefScreen("ROOT", Res.string.hint_settings, null, listOf<AbstractScPref>(
-        ScPrefScreen("EXPERIMENTAL", Res.string.voice_experimental, null, listOf(TRANSCRIPTION_ENDPOINT)),
+        ScPrefScreen("EXPERIMENTAL", Res.string.voice_experimental, null, listOf(VOICE_SERVER)),
         ScPrefScreen("GENERAL", Res.string.pref_category_general, Res.string.pref_category_general_summary, listOf(
             LOCALE,
             ASSISTANT_ROOM,

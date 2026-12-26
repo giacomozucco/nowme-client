@@ -56,7 +56,21 @@ class DefaultScPreferencesStore() : ScRevengePreferencesStore {
     private val storeFile = File(dataDir, "preferences.toml")
     private val scope = ScCoroutines.scope(Dispatchers.IO, "ScPrefStore")
     private val store = DataStoreFactory.create(
-        RevengeDatastoreStorage(storeFile.path, scope)
+        RevengeDatastoreStorage(storeFile.path, scope),
+        migrations = listOf(object : androidx.datastore.core.DataMigration<Preferences> {
+            private val old = androidx.datastore.preferences.core.stringPreferencesKey("TRANSCRIPTION_ENDPOINT")
+            override suspend fun shouldMigrate(currentData: Preferences) = old in currentData
+            override suspend fun migrate(currentData: Preferences): Preferences {
+                val prefs = currentData.toMutablePreferences()
+                val endpoint = prefs.remove(old)?.trim().orEmpty()
+                val key = ScPrefs.VOICE_SERVER.key
+                if (key !in prefs) {
+                    prefs[key] = if (endpoint.endsWith("/trascrivi")) endpoint.removeSuffix("/trascrivi") else ""
+                }
+                return prefs.toPreferences()
+            }
+            override suspend fun cleanUp() = Unit
+        }),
     )
     private val settingsCache = store.data.stateIn(scope, SharingStarted.Eagerly, null)
     private val settings = settingsCache.filterNotNull()
