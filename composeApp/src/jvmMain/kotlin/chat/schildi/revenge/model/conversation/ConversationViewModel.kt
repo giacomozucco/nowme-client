@@ -229,6 +229,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -411,21 +412,28 @@ class ConversationViewModel(
     private val opening = MutableStateFlow(timelineParams == null || initialTargetEvent != null)
     val resolvingOpening = opening.asStateFlow()
 
+    @Volatile private var openingJob: kotlinx.coroutines.Job? = null
+
     fun cancelInitialJump() {
+        openingJob?.cancel()
         opening.value = false
     }
 
     private suspend fun openingEvent(): EventId? {
         if (timelineParams == null && (preferOpenAtUnread ?: scPreferencesStore.getSetting(ScPrefs.OPEN_AT_UNREAD))) {
             val client = clientFlow.filterNotNull().first()
-            return client.getRoomAccountData(roomId, "m.fully_read")
-                .mapCatching {
-                    it?.let {
-                        Json.parseToJsonElement(it).jsonObject["event_id"]?.jsonPrimitive?.contentOrNull
-                            ?.let(::EventId)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val result = client.getRoomAccountData(roomId, "m.fully_read")
+                    .mapCatching {
+                        it?.let {
+                            Json.parseToJsonElement(it).jsonObject["event_id"]?.jsonPrimitive?.contentOrNull
+                                ?.let(::EventId)
+                        }
                     }
-                }
-                .getOrNull()
+                if (result.isSuccess) return result.getOrNull()
+                kotlinx.coroutines.delay(3_000)
+            }
         }
         return initialTargetEvent
     }
@@ -601,7 +609,9 @@ class ConversationViewModel(
         val live = ScTimelineController(room, scPreferencesStore)
         emit(live)
         if (!opening.value) return@transformLatest
+        openingJob = currentCoroutineContext().job
         try {
+            if (!opening.value) return@transformLatest
             val id = openingEvent() ?: return@transformLatest
             val items = live.timelineState.filterNotNull().first().items
             fun containsEvent(candidate: EventId) =
@@ -625,25 +635,35 @@ class ConversationViewModel(
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull() ?: return@transformLatest
             var replacement: ScTimelineController? = null
+            var temporaryThread: Timeline? = null
             var installed = false
             try {
                 val thread = if (initialTargetEvent != null && hideReplies) {
                     room.threadRootIdForEvent(id).getOrNull()
                 } else null
-                val preferred = thread?.let {
+                temporaryThread = thread?.let {
                     room.createTimeline(CreateTimelineParams.Threaded(it), settings).getOrNull()
-                } ?: room.liveTimeline
+                }
+                val preferred = temporaryThread ?: room.liveTimeline
                 val next = ScTimelineController(room, scPreferencesStore, preferred, initialDetachedTimeline = focused)
                 replacement = next
-                val batch = next.timelineState.filterNotNull().first()
-                if (!opening.value || batch.items.isEmpty()) return@transformLatest
+                kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                    next.timelineState.filterNotNull().first { batch ->
+                        batch.items.any { (it as? MatrixTimelineItem.Event)?.eventId == id }
+                    }
+                } ?: return@transformLatest
+                if (!opening.value) return@transformLatest
                 emit(next)
                 installed = true
                 _targetEvent.value = EventJumpTarget.Event(id, highlight = initialTargetEvent != null)
             } finally {
-                if (!installed) replacement?.close() ?: focused.close()
+                if (!installed) replacement?.close() ?: run {
+                    temporaryThread?.close()
+                    focused.close()
+                }
             }
         } finally {
+            openingJob = null
             if (currentCoroutineContext().isActive) {
                 opening.value = false
             }
@@ -934,7 +954,7 @@ class ConversationViewModel(
     fun isSearchActive() = !searchQuery.value.isNullOrBlank()
 
     fun trackSeenMessage(eventId: EventId, renderedItems: List<ScTimelineItem>) {
-        if (isSearchActive()) return
+        if (opening.value || isSearchActive()) return
         if (!hasSeenUnreadLine.value && scPreferencesStore.getCachedOrDefaultValue(ScPrefs.ONLY_MARK_READ_WHEN_FULLY_READ)) return
         val currentIndex = renderedItems.indexOfFirst { (it.item as? MatrixTimelineItem.Event)?.eventId == eventId }
         if (currentIndex < 0) return
@@ -2508,7 +2528,7 @@ class ConversationViewModel(
         eventId: EventId,
         controller: ScTimelineController? = timelineController.value,
     ): Result<EventFocusResult> {
-        opening.value = false
+        cancelInitialJump()
         controller ?: run {
             log.e("No timeline controller to execute action")
             return Result.failure(RuntimeException("No TimelineController available"))
@@ -2539,7 +2559,7 @@ class ConversationViewModel(
     }
 
     private fun jumpToBottom(): ActionResult {
-        opening.value = false
+        cancelInitialJump()
         timelineController.value?.focusOnLive() ?: run {
             log.e("Could not find timeline controller")
             return ActionResult.Failure("Timeline not ready")
