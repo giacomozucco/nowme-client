@@ -54,11 +54,18 @@ private val madeNormal = MutableSharedFlow<MadeNormal>(extraBufferCapacity = 4)
 private suspend fun updateImportance(
     key: ScopedRoomId, important: Boolean, conversation: Boolean, undo: NormalUndo? = null,
 ) {
-    val success = UiState.currentClientFor(key.sessionId)?.getRoom(key.roomId)?.use {
-        it.setImportant(important, undo) { snapshot ->
-            madeNormal.tryEmit(MadeNormal(key, snapshot, conversation))
-        }.isSuccess
-    } == true
+    val success = try {
+        UiState.currentClientFor(key.sessionId)?.getRoom(key.roomId)?.use {
+            it.setImportant(important, undo) { snapshot ->
+                madeNormal.tryEmit(MadeNormal(key, snapshot, conversation))
+            }.getOrThrow()
+        } != null
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        co.touchlab.kermit.Logger.withTag("Triage").e("Importance update failed", error)
+        false
+    }
     if (!success) feedback.emit(conversation to false)
 }
 

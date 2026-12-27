@@ -30,6 +30,9 @@ import kotlinx.collections.immutable.persistentHashMapOf
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentHashMap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.plus
+import shire.res.generated.resources.triage_error
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -60,7 +63,11 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.system.exitProcess
 
-val GlobalActionsScope = ScCoroutines.scope(Dispatchers.IO, "GlobalActionScope")
+val GlobalActionsScope = ScCoroutines.scope(Dispatchers.IO, "GlobalActionScope") +
+    CoroutineExceptionHandler { _, error ->
+        Logger.withTag("GlobalActions").e("Action failed", error)
+        UiState.reportActionFailure()
+    }
 
 private const val MESSAGE_ID_KEY_CONFIG = "keyConfig"
 
@@ -477,6 +484,14 @@ object UiState {
 
     fun postIncomingVerificationRequest(request: ScIncomingVerificationRequest) {
         publishGlobalAppMessage(VerificationRequestAppMessage(request))
+    }
+
+    internal fun reportActionFailure() {
+        publishGlobalAppMessage(GlobalAppMessage(
+            message = Res.string.triage_error.toStringHolder(),
+            uniqueId = "global-action-error",
+            isError = true,
+        ))
     }
 
     private fun publishGlobalAppMessage(message: AbstractGlobalAppMessage) {
