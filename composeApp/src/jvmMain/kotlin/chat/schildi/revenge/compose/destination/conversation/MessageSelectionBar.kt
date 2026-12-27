@@ -1,5 +1,7 @@
 package chat.schildi.revenge.compose.destination.conversation
 
+import chat.schildi.revenge.compose.destination.conversation.event.SpeechButton
+import chat.schildi.revenge.compose.destination.conversation.event.reading
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -34,6 +36,7 @@ internal fun MessageSelectionBar(viewModel: ConversationViewModel, selected: Col
             Icon(Icons.Default.Close, stringResource(Res.string.selection_exit))
         }
         Text(messages.size.toString(), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        messages.singleOrNull()?.reading(viewModel.sessionId)?.let { SpeechButton(it) }
         IconButton(onClick = {
             val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
             context.copyToClipboard(messages.joinToString("\n\n") {
