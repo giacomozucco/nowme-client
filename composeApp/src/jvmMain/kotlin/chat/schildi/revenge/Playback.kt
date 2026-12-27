@@ -15,14 +15,14 @@ import java.io.File
 internal expect suspend fun playRecording(file: File, offset: Long, speed: Float, tick: (Long, Long) -> Unit)
 
 internal data class Recording(
-    val session: SessionId, val room: RoomId, val event: EventId, val sender: String,
+    val session: SessionId, val room: RoomId, val event: EventId, val sender: String, val chat: String?,
     val type: MessageTypeWithAttachment, val duration: Long, val mime: String?,
 ) {
     val id = "${session.value}/${event.value}"
     val shape = type.mediaShape()
 }
 
-internal fun EventTimelineItem.recording(session: SessionId, room: RoomId): Recording? {
+internal fun EventTimelineItem.recording(session: SessionId, room: RoomId, chat: String?): Recording? {
     val type = (content as? MessageContent)?.type as? MessageTypeWithAttachment ?: return null
     if (!type.mediaShape().inlineAudio) return null
     val info = when (type) {
@@ -31,7 +31,7 @@ internal fun EventTimelineItem.recording(session: SessionId, room: RoomId): Reco
         else -> null
     }
     val duration = (type as? VoiceMessageType)?.details?.duration ?: info?.duration
-    return Recording(session, room, eventId ?: return null, sender.value, type, duration?.inWholeMilliseconds ?: 0, info?.mimetype)
+    return Recording(session, room, eventId ?: return null, senderProfile.getDisambiguatedDisplayName(sender), chat, type, duration?.inWholeMilliseconds ?: 0, info?.mimetype)
 }
 
 internal object Playback {
@@ -132,7 +132,7 @@ internal object Playback {
         if (current?.id != track.id || items.isNotEmpty()) {
             queue = if (!track.shape.voice) emptyList() else items.mapNotNull { (it as? MatrixTimelineItem.Event)?.event }
                 .dropWhile { it.eventId != track.event }.drop(1)
-                .filter { !it.isOwn }.mapNotNull { it.recording(track.session, track.room) }.filter { it.shape.voice }
+                .filter { !it.isOwn }.mapNotNull { it.recording(track.session, track.room, track.chat) }.filter { it.shape.voice }
         }
         start(track)
     }

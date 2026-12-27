@@ -63,14 +63,14 @@ internal fun RecordingControls(track: Recording, own: Boolean, timeline: () -> L
                 setProgress { Playback.seek(track, it); true }
             }
             .pointerInput(track) {
-                detectTapGestures { Playback.seek(track, it.x / size.width) }
+                detectTapGestures { Playback.seek(track, it.x / size.width.coerceAtLeast(1)) }
             }
             .pointerInput(track) {
                 detectHorizontalDragGestures(
-                    onDragStart = { preview = (it.x / size.width).coerceIn(0f, 1f) },
+                    onDragStart = { preview = (it.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
-                        preview = (change.position.x / size.width).coerceIn(0f, 1f)
+                        preview = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     },
                     onDragCancel = { preview = null },
                     onDragEnd = {
@@ -92,7 +92,7 @@ internal fun RecordingControls(track: Recording, own: Boolean, timeline: () -> L
             val label = stringResource(Res.string.voice_unheard)
             Text("●  ", Modifier.semantics { contentDescription = label })
         }
-        Text(DurationFormat.formatMediaDuration(progress.position.milliseconds) + " / " +
+        Text(DurationFormat.formatMediaDuration((preview?.let { (it * progress.duration).toLong() } ?: progress.position).milliseconds) + " / " +
             DurationFormat.formatMediaDuration(progress.duration.milliseconds), style = MaterialTheme.typography.bodySmall)
     }
     if (active && Playback.failed) Text(stringResource(Res.string.voice_failed))
@@ -112,7 +112,7 @@ internal fun MiniPlayer() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayerButton(Playback.playing) { Playback.toggle(track) }
-            Text(if (Playback.failed) stringResource(Res.string.voice_failed) else track.sender,
+            Text(if (Playback.failed) stringResource(Res.string.voice_failed) else listOfNotNull(track.sender, track.chat).distinct().joinToString(" · "),
                 Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             SpeedButton()
             IconButton(Playback::close, Modifier.semantics { contentDescription = close }) { Text("×") }

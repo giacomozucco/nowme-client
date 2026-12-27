@@ -149,9 +149,9 @@ fun EventRow(
                 EventSwipeable(focusId, event.isOwn) { modifier ->
                     EventContentLayout(
                         eventId = event.eventId,
-                        audioControls = event.recording(viewModel.sessionId, viewModel.roomId)?.let { track ->
+                        audioControls = event.recording(viewModel.sessionId, viewModel.roomId, viewModel.roomInfo.collectAsState().value?.name)?.let { track ->
                             @androidx.compose.runtime.Composable {
-                                RecordingControls(track, event.isOwn) { viewModel.activeTimelineState.value?.items.orEmpty() }
+                                RecordingControls(track, event.isOwn) { viewModel.timelineItemsState.value?.items.orEmpty().map { it.item } }
                             }
                         },
                         content = event.content,
