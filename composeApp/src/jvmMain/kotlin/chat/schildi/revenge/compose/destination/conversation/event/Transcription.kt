@@ -2,6 +2,9 @@ package chat.schildi.revenge.compose.destination.conversation.event
 
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.*
@@ -151,17 +154,13 @@ internal fun Transcript(event: String, voice: MessageTypeWithAttachment, own: Bo
     }
     if (endpoint.isEmpty() && state == null) return
     val hidden = transcripts.hidden[key] == true
-    val label = stringResource(Res.string.voice_transcribe)
-    TextButton(
-        enabled = endpoint.isNotEmpty() || state != null,
-        modifier = Modifier.onGloballyPositioned {
+    // The "Aa" action lives in the selection bar (next to read aloud); here only a thin visibility probe
+    // for automatic transcription, so the voice bubble keeps its shape.
+    androidx.compose.foundation.layout.Spacer(
+        Modifier.fillMaxWidth().height(1.dp).onGloballyPositioned {
             visible = !it.boundsInWindow().isEmpty
-        }.semantics { contentDescription = label },
-        onClick = {
-            if (state == null) start(key, request)
-            else transcripts.hidden[key] = !hidden
-        },
-    ) { Text("Aa") }
+        }
+    )
     if (hidden) return
     when (state) {
         null -> Unit
@@ -319,4 +318,28 @@ private fun saveTranscript(key: Key, response: String) {
         existing.sortedByDescending { it.lastModified() }.drop(499).forEach { check(it.delete()) }
         file.writeText(response)
     }
+}
+
+/** "Aa" in the selection bar: transcribe the selected voice message, or show/hide its transcript. */
+@Composable
+internal fun TranscribeButton(session: SessionId, item: EventTimelineItem) {
+    val event = item.eventId?.value ?: return
+    val voice = (item.content as? MessageContent)?.type as? MessageTypeWithAttachment ?: return
+    if (!voice.mediaShape().transcribable) return
+    val key = Key(session, event)
+    val endpoint = voiceServer(session.value)
+    val state = transcripts[key]
+    if (endpoint.isEmpty() && state == null) return
+    val label = stringResource(Res.string.voice_transcribe)
+    TextButton(
+        modifier = Modifier.semantics { contentDescription = label },
+        onClick = {
+            if (state == null || state == State.Failed) {
+                transcripts.hidden.remove(key)
+                start(key, Request("$endpoint/trascrivi", voice))
+            } else {
+                transcripts.hidden[key] = transcripts.hidden[key] != true
+            }
+        },
+    ) { Text("Aa") }
 }
