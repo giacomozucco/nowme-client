@@ -62,8 +62,10 @@ fun AudioMessage(
     threadInfo: EventThreadInfo?,
     interactionState: MatrixFormatInteractionState?,
     modifier: Modifier = Modifier,
+    controls: (@Composable () -> Unit)? = null,
 ) {
     AudioLikeMessage(
+        controls = controls,
         source = audio.source,
         info = audio.info,
         details = null,
@@ -89,8 +91,10 @@ fun VoiceMessage(
     threadInfo: EventThreadInfo?,
     interactionState: MatrixFormatInteractionState?,
     modifier: Modifier = Modifier,
+    controls: (@Composable () -> Unit)? = null,
 ) {
     AudioLikeMessage(
+        controls = controls,
         source = voice.source,
         info = voice.info,
         details = voice.details,
@@ -120,6 +124,7 @@ fun AudioLikeMessage(
     threadInfo: EventThreadInfo?,
     interactionState: MatrixFormatInteractionState?,
     modifier: Modifier = Modifier,
+    controls: (@Composable () -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val captionLayoutResult = remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -141,12 +146,13 @@ fun AudioLikeMessage(
         } else {
             0.dp
         },
-        allowTimestampOverlay = details?.waveform.isNullOrEmpty() && messageMetadata?.preFormattedContent?.allowTimestampOverlay() != false,
+        allowTimestampOverlay = controls == null && details?.waveform.isNullOrEmpty() && messageMetadata?.preFormattedContent?.allowTimestampOverlay() != false,
     ) {
         inReplyTo?.let {
             ReplyContent(it, threadInfo)
         }
         AudioLikeMessageContent(
+            controls = controls,
             source = source,
             info = info,
             details = details,
@@ -170,11 +176,12 @@ fun ColumnScope.AudioLikeMessageContent(
     interactionState: MatrixFormatInteractionState?,
     filename: String,
     type: FileMessageRenderType,
+    controls: (@Composable () -> Unit)? = null,
     onDurationMeasure: (LayoutCoordinates) -> Unit = {},
     onCaptionTextLayout: (TextLayoutResult?) -> Unit = {},
 ) {
     val waveform = details?.waveform
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Dimens.horizontalArrangement) {
+    if (controls != null) controls() else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Dimens.horizontalArrangement) {
         Icon(
             type.icon,
             null,

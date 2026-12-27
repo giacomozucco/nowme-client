@@ -14,4 +14,11 @@
     <string name="speech_warn">Send message text and your Matrix access token to this server? Only proceed if you trust it with your account.</string>
     <string name="voice_auto">Automatically transcribe voice messages</string>
     <string name="voice_retry">Retry</string>
+    <string name="voice_play">Play</string>
+    <string name="voice_pause">Pause</string>
+    <string name="voice_speed">Playback speed</string>
+    <string name="voice_seek">Seek audio</string>
+    <string name="voice_unheard">Unplayed</string>
+    <string name="voice_close">Close player</string>
+    <string name="voice_failed">Playback failed</string>
 </resources>

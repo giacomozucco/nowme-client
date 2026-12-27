@@ -1,5 +1,7 @@
 package chat.schildi.revenge.compose.destination.conversation.event
 
+import chat.schildi.revenge.model.mediaShape
+import chat.schildi.revenge.recording
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
@@ -143,6 +145,11 @@ fun EventRow(
                 EventSwipeable(focusId, event.isOwn) { modifier ->
                     EventContentLayout(
                         eventId = event.eventId,
+                        audioControls = event.recording(viewModel.sessionId, viewModel.roomId)?.let { track ->
+                            @androidx.compose.runtime.Composable {
+                                RecordingControls(track, event.isOwn) { viewModel.activeTimelineState.value?.items.orEmpty() }
+                            }
+                        },
                         content = event.content,
                         messageMetadata = messageMetadata,
                         formatInteractionState = formatInteractionState,
@@ -249,6 +256,8 @@ private fun eventClickAction(
                 when (val type = content.type) {
                     is MessageTypeWithAttachment -> if (mediaPolicy != null && !mediaPolicy.shouldShow(event.eventId)) {
                         InteractionAction.HandleAction(focusId, Action.Event.RevealMedia)
+                    } else if (type.mediaShape().inlineAudio) {
+                        null
                     } else {
                         InteractionAction.Invoke {
                             viewModel.downloadFileAndOpen(context, event) is ActionResult.Success

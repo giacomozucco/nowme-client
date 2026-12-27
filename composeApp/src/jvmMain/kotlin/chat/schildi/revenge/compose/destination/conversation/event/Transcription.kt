@@ -71,7 +71,7 @@ private fun directory(session: SessionId) =
 private fun root() = File(ScAppDirs.getUserCacheDir(), "transcripts")
 
 internal suspend fun retainTranscripts(ids: List<SessionId>) {
-    withContext(Dispatchers.Main) { transcripts.retain(ids) }
+    withContext(Dispatchers.Main) { transcripts.retain(ids); chat.schildi.revenge.Playback.retain(ids) }
     withContext(Dispatchers.IO) {
         val keep = ids.map(::directory)
         synchronized(transcripts) {
@@ -225,17 +225,17 @@ private fun start(key: Key, state: Request) {
     val job = GlobalActionsScope.launch(Dispatchers.Main, start = CoroutineStart.LAZY) {
         try {
             permits.withPermit {
-            withVoiceServer(key.session.value, state.endpoint.removeSuffix("/trascrivi")) {
-                val owner = currentCoroutineContext().job
-                val task = GlobalActionsScope.async(Dispatchers.IO) {
-                    cachedTranscript(key) ?: transcribe(key, state, owner)
+                withVoiceServer(key.session.value, state.endpoint.removeSuffix("/trascrivi")) {
+                    val owner = currentCoroutineContext().job
+                    val task = GlobalActionsScope.async(Dispatchers.IO) {
+                        cachedTranscript(key) ?: transcribe(key, state, owner)
+                    }
+                    try {
+                        transcripts[key] = withTimeoutOrNull(120_000) { task.await() } ?: State.Failed
+                    } finally {
+                        task.cancel()
+                    }
                 }
-                try {
-                    transcripts[key] = withTimeoutOrNull(120_000) { task.await() } ?: State.Failed
-                } finally {
-                    task.cancel()
-                }
-            }
             }
         } catch (cancelled: CancellationException) {
             if (transcripts.jobs[key] === currentCoroutineContext().job) transcripts.remove(key)

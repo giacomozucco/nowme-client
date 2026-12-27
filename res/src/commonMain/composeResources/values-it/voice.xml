@@ -14,4 +14,11 @@
     <string name="speech_warn">Inviare il testo e il token di accesso Matrix a questo server? Procedi solo se gli affideresti il tuo account.</string>
     <string name="voice_auto">Trascrivi automaticamente i vocali</string>
     <string name="voice_retry">Riprova</string>
+    <string name="voice_play">Riproduci</string>
+    <string name="voice_pause">Pausa</string>
+    <string name="voice_speed">Velocità di riproduzione</string>
+    <string name="voice_seek">Posizione audio</string>
+    <string name="voice_unheard">Non ascoltato</string>
+    <string name="voice_close">Chiudi lettore</string>
+    <string name="voice_failed">Riproduzione non riuscita</string>
 </resources>

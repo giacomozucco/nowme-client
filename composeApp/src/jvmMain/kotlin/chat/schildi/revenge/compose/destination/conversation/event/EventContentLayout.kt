@@ -92,6 +92,7 @@ fun EventContentLayout(
     roomMembersById: ImmutableMap<UserId, RoomMember>,
     modifier: Modifier = Modifier,
     formatInteractionState: MatrixFormatInteractionState? = null,
+    audioControls: (@Composable () -> Unit)? = null,
     timelineItemDebugInfoProvider: TimelineItemDebugInfoProvider? = null,
 ) {
     @Composable
@@ -185,7 +186,7 @@ fun EventContentLayout(
                         LocationMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo)
                     }
                     is AudioMessageType -> {
-                        AudioMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
+                        AudioMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState, controls = audioControls)
                     }
                     is FileMessageType -> {
                         FileMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
@@ -194,10 +195,7 @@ fun EventContentLayout(
                         VideoMessage(eventId, contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
                     }
                     is VoiceMessageType -> {
-                        androidx.compose.foundation.layout.Column {
-                            VoiceMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
-                            eventId?.let { Transcript(it.value, contentType, isOwn) }
-                        }
+                        VoiceMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState, controls = audioControls)
                     }
                     is GalleryMessageType -> {
                         // TODO
