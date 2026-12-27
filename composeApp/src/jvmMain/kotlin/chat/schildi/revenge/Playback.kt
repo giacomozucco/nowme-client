@@ -35,17 +35,33 @@ internal fun EventTimelineItem.recording(session: SessionId, room: RoomId): Reco
 }
 
 internal object Playback {
-    private val history by lazy { Listening(File(ScAppDirs.getUserDataDir(), "listening.properties")) }
+    private var history: Listening? = null
+    private val pending = mutableListOf<(Listening) -> Unit>()
+    private val ready = CompletableDeferred<Unit>()
+
+    private fun edit(action: (Listening) -> Unit) {
+        history?.let(action) ?: pending.add(action)
+    }
     private val saves = kotlinx.coroutines.channels.Channel<() -> Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
     init {
         GlobalActionsScope.launch(Dispatchers.IO) {
+            val loaded = Listening(File(ScAppDirs.getUserDataDir(), "listening.properties"))
+            withContext(Dispatchers.Main) {
+                history = loaded
+                pending.forEach { it(loaded) }
+                if (pending.isNotEmpty()) persist()
+                pending.clear()
+                speed = loaded.speed
+                revision++
+                ready.complete(Unit)
+            }
             for (write in saves) write()
         }
     }
 
     private fun persist() {
-        saves.trySend(history.snapshot())
+        history?.let { saves.trySend(it.snapshot()) }
     }
 
     private var revision by mutableStateOf(0)
@@ -55,7 +71,7 @@ internal object Playback {
         private set
     var failed by mutableStateOf(false)
         private set
-    var speed by mutableStateOf(history.speed)
+    var speed by mutableStateOf(1f)
         private set
     private var queue = emptyList<Recording>()
     private val output = Mutex()
@@ -64,12 +80,12 @@ internal object Playback {
 
     fun progress(track: Recording): Progress {
         revision
-        val saved = history[track.id]
+        val saved = history?.get(track.id) ?: Progress()
         return if (saved.duration > 0) saved else saved.copy(duration = track.duration)
     }
 
     private fun update(track: Recording, value: Progress, flush: Boolean = true) {
-        history[track.id] = value
+        edit { it[track.id] = value }
         revision++
         if (flush || System.nanoTime() - lastSave > 2_000_000_000L) {
             lastSave = System.nanoTime()
@@ -79,7 +95,7 @@ internal object Playback {
 
     fun retain(ids: List<SessionId>) {
         if (current?.let { it.session !in ids } == true) close()
-        history.retain(ids.map { it.value })
+        edit { store -> store.retain(ids.map { it.value }) }
         persist()
         revision++
     }
@@ -95,7 +111,7 @@ internal object Playback {
 
     fun cycle() {
         speed = nextSpeed(speed)
-        history.speed = speed
+        edit { it.speed = speed }
         persist()
         if (playing) current?.let { start(it) }
     }
@@ -115,7 +131,7 @@ internal object Playback {
         }
         if (current?.id != track.id || items.isNotEmpty()) {
             queue = if (!track.shape.voice) emptyList() else items.mapNotNull { (it as? MatrixTimelineItem.Event)?.event }
-                .sortedBy { it.timestamp }.dropWhile { it.eventId != track.event }.drop(1)
+                .dropWhile { it.eventId != track.event }.drop(1)
                 .filter { !it.isOwn }.mapNotNull { it.recording(track.session, track.room) }.filter { it.shape.voice }
         }
         start(track)
@@ -126,19 +142,28 @@ internal object Playback {
         current = track
         playing = true
         failed = false
-        val saved = progress(track)
-        val offset = if (saved.finished) 0 else saved.position
         worker = GlobalActionsScope.launch(Dispatchers.Main) {
+            val owner = currentCoroutineContext().job
             try {
-                output.withLock {
-                    val loader = checkNotNull(UiState.currentClientFor(track.session)).matrixMediaLoader
+                ready.await()
+                val saved = progress(track)
+                val offset = if (saved.finished) 0 else saved.position
+                val rate = speed
+                val loader = checkNotNull(UiState.currentClientFor(track.session)).matrixMediaLoader
+                withContext(Dispatchers.IO) {
                     loader.downloadMediaFile(
                         source = track.type.source, mimeType = track.mime ?: "audio/ogg",
                         filename = null, useCache = true,
                     ).getOrThrow().use { media ->
-                        ensureActive()
-                        playRecording(media.toFile(), offset, speed) { pos, duration ->
-                            update(track, Progress(pos, duration.takeIf { it > 0 } ?: track.duration, heard = true), false)
+                        val file = media.toFile()
+                        withContext(Dispatchers.Main) {
+                            output.withLock {
+                                ensureActive()
+                                playRecording(file, offset, rate) { pos, duration ->
+                                    if (worker !== owner || !playing || current?.id != track.id) return@playRecording
+                                    update(track, Progress(pos, duration.takeIf { it > 0 } ?: track.duration, heard = true), false)
+                                }
+                            }
                         }
                     }
                 }

@@ -19,10 +19,16 @@ class Listening(private val file: File, private val limit: Int = 500) {
         if (file.exists()) runCatching {
             val data = Properties()
             file.inputStream().use { data.load(it) }
-            speed = data.getProperty("speed").toFloat().takeIf { it in listOf(1f, 1.5f, 2f) } ?: 1f
+            speed = data.getProperty("speed")?.toFloatOrNull()?.takeIf { it in listOf(1f, 1.5f, 2f) } ?: 1f
             repeat(limit) { i ->
                 val parts = data.getProperty("$i")?.split(',', limit = 5) ?: return@repeat
-                entries[parts[4]] = Progress(parts[0].toLong(), parts[1].toLong(), parts[2].toBoolean(), parts[3].toBoolean())
+                if (parts.size != 5 || parts[4].isBlank()) return@repeat
+                entries[parts[4]] = Progress(
+                    parts[0].toLongOrNull()?.takeIf { it >= 0 } ?: return@repeat,
+                    parts[1].toLongOrNull()?.takeIf { it >= 0 } ?: return@repeat,
+                    parts[2].toBooleanStrictOrNull() ?: return@repeat,
+                    parts[3].toBooleanStrictOrNull() ?: return@repeat,
+                )
             }
         }
     }
@@ -58,7 +64,7 @@ class Listening(private val file: File, private val limit: Int = 500) {
             file.parentFile?.mkdirs()
             val tmp = File(file.path + ".tmp")
             tmp.outputStream().use { data.store(it, null) }
-            tmp.renameTo(file)
+            java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         }
     }
 }
