@@ -573,6 +573,7 @@ fun ConversationScreen(
                             isVisible = showJumpToBottom,
                         )
                     }
+                    DeleteMessages(viewModel, Modifier.align(Alignment.BottomCenter))
                 }
 
                 val identityStateViolations = viewModel.identityStateViolations.collectAsState(null).value ?: persistentListOf()

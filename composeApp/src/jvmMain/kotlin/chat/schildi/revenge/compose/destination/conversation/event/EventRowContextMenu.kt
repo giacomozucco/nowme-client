@@ -99,11 +99,6 @@ fun EventTimelineItem.contextMenu(
     if (messageContent == null && pollContent == null && !showDevTools) {
         return persistentListOf()
     }
-    val canRedact = if (isOwn) {
-        permissions?.canRedactOwn ?: true
-    } else {
-        permissions?.canRedactOther ?: false
-    }
     val usesKeyboard = LocalKeyboardActionHandler.current.keyboardPrimaryWithoutSettingOverride.collectAsState().value
     val threadRootId = (threadInfo() as? EventThreadInfo.ThreadResponse)?.threadRootId?.value ?: eventId?.value
     return listOfNotNull(
@@ -254,7 +249,7 @@ fun EventTimelineItem.contextMenu(
             Action.Event.Redact,
             critical = true,
             keyboardShortcut = Key.D,
-        ).takeIf { canRedact },
+        ).takeIf { eventId != null || (isOwn && permissions?.canRedactOwn != false) },
         ContextMenuSubmenuEntry(
             Res.string.action_vote.toStringHolder(),
             rememberVectorPainter(Icons.Default.HowToVote),
