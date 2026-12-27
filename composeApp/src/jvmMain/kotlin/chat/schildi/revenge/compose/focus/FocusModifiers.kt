@@ -160,6 +160,7 @@ fun Modifier.keyFocusable(
                 enabled = enableClicks,
                 onLongClick = onLongPress ?: {
                     keyHandler.executeAction(action, destinationState)
+                    Unit
                 },
             ) {
                 actionProvider.primaryAction?.let {
