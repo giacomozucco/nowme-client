@@ -2,6 +2,9 @@ package chat.schildi.revenge.model
 
 import chat.schildi.revenge.UiState
 import io.element.android.libraries.matrix.api.MatrixClient
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
@@ -50,6 +53,15 @@ internal suspend fun MatrixClient.writeMark(key: ScopedRoomId, old: NormalMark?,
 internal suspend fun MatrixClient.latestId(key: ScopedRoomId): String? =
     getJoinedRoom(key.roomId)?.use { it.liveTimeline.getLatestEventId().getOrNull()?.value }
 
+internal suspend fun <T, R> List<T>.readInBatches(read: suspend (T) -> R): List<R> =
+    coroutineScope {
+        val result = ArrayList<R>(size)
+        for (batch in chunked(4)) {
+            result.addAll(batch.map { async { read(it) } }.awaitAll())
+        }
+        result
+    }
+
 // Poll the local SDK cache for changes from other devices, as for snoozes.
 internal fun Flow<List<ScopedRoomSummary>>.withDismissals(): Flow<List<ScopedRoomSummary>> = flow {
     val marks = mutableMapOf<ScopedRoomId, NormalMark?>()
@@ -73,11 +85,15 @@ internal fun Flow<List<ScopedRoomSummary>>.withDismissals(): Flow<List<ScopedRoo
         }
         val priorWrites = lastWrites
         lastWrites = writes
+        val missing = rooms.mapNotNull { room ->
+            val key = room.key
+            key.takeIf { refresh || key !in marks || priorWrites[key] !== writes[key] }
+        }
+        missing.readInBatches { key ->
+            key to UiState.currentClientFor(key.sessionId)?.normalMark(key)
+        }.forEach { (key, result) -> result?.onSuccess { marks[key] = it } }
         rooms.map { room ->
             val key = room.key
-            if (refresh || key !in marks || priorWrites[key] !== writes[key]) {
-                UiState.currentClientFor(key.sessionId)?.normalMark(key)?.onSuccess { marks[key] = it }
-            }
             val mark = marks[key] ?: return@map room
             val ts = room.summary.latestEventTimestamp
             if (ts != null && ts > mark.ts && mark.eventId != null && (checked[key]?.first != ts || (refresh && checked[key]?.second == mark.eventId))) {
