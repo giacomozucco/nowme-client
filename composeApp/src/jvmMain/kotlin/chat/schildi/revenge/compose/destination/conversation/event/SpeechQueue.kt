@@ -25,7 +25,10 @@ internal data class Reading(val session: SessionId, val id: String, val text: St
 internal val reading = mutableStateOf<Reading?>(null)
 private val readingStart = mutableStateOf<Reading?>(null)
 
+internal expect fun stopSpeech()
+
 internal fun beginReading(item: Reading) {
+    chat.schildi.revenge.Playback.close()
     readingStart.value = item
     reading.value = item
 }
@@ -50,7 +53,7 @@ internal fun EventTimelineItem.reading(session: SessionId): Reading? {
 internal fun ConversationViewModel.readFrom(first: Reading): List<Reading> {
     val loaded = timelineItemsState.value?.items.orEmpty().mapNotNull {
         (it.item as? MatrixTimelineItem.Event)?.event
-    }.sortedBy { it.timestamp }.mapNotNull { it.reading(sessionId) }
+    }.mapNotNull { it.reading(sessionId) }
     val index = loaded.indexOf(first)
     return if (index < 0) listOf(first) else loaded.drop(index)
 }

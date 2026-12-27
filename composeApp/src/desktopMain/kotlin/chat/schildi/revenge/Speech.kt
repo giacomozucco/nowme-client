@@ -7,14 +7,24 @@ import chat.schildi.revenge.preferences.voiceServer
 import chat.schildi.revenge.preferences.withVoiceServer
 import io.element.android.libraries.matrix.api.core.SessionId
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
+import chat.schildi.revenge.Playback
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.*
+import chat.schildi.revenge.withAudioCleanup
+import chat.schildi.revenge.stopAudioProcess
 import javax.swing.JOptionPane
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.LineEvent
 
 internal actual val desktopSpeech = true
 private var playback: Job? = null
+
+internal actual fun stopSpeech() {
+    playback?.cancel()
+    playback = null
+    reading.value = null
+}
 
 @Composable
 internal actual fun rememberSpeech(session: SessionId): (List<Reading>) -> Unit {
@@ -24,7 +34,7 @@ internal actual fun rememberSpeech(session: SessionId): (List<Reading>) -> Unit 
     val title = stringResource(Res.string.read_aloud)
     return start@{ queue ->
         val stop = isReading(queue.first())
-        playback?.cancel()
+        stopSpeech()
         reading.value = null
         if (stop) return@start
         if (base.isBlank()) {
@@ -43,7 +53,8 @@ internal actual fun rememberSpeech(session: SessionId): (List<Reading>) -> Unit 
                     val language = if (italian.containsMatchIn(item.text)) "it" else "en"
                     withVoiceServer(session.value, base) {
                         for (part in sentences(item.text).filter { it.isNotBlank() }) {
-                            play(download(session, base, part, language))
+                            val bytes = download(session, base, part, language)
+                            Playback.output.withLock { play(bytes) }
                         }
                     }
                 }
@@ -70,6 +81,8 @@ private suspend fun play(bytes: ByteArray) = withContext(Dispatchers.IO) {
                 clip.start()
                 done.await()
             } finally {
+                runCatching { clip.stop() }
+                runCatching { clip.flush() }
                 clip.close()
             }
         }
@@ -78,17 +91,8 @@ private suspend fun play(bytes: ByteArray) = withContext(Dispatchers.IO) {
     val process = ProcessBuilder("ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", "-i", "pipe:0")
         .redirectError(ProcessBuilder.Redirect.DISCARD)
         .redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
-    try {
-        coroutineScope {
-            val writer = launch { process.outputStream.use { it.write(bytes) } }
-            try {
-                runInterruptible { check(process.waitFor() == 0) }
-            } finally {
-                process.destroyForcibly()
-                writer.cancel()
-            }
-        }
-    } finally {
-        process.destroyForcibly()
+    withAudioCleanup(process::stopAudioProcess) {
+        process.outputStream.use { it.write(bytes) }
+        check(process.waitFor() == 0)
     }
 }

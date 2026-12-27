@@ -21,6 +21,8 @@ import chat.schildi.revenge.preferences.voiceServer
 import chat.schildi.revenge.preferences.withVoiceServer
 import io.element.android.libraries.matrix.api.core.SessionId
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
+import chat.schildi.revenge.Playback
 
 internal actual val desktopSpeech = false
 
@@ -42,6 +44,10 @@ internal actual fun rememberSpeech(session: SessionId): (List<Reading>) -> Unit 
                 .show()
         }
     }
+}
+
+internal actual fun stopSpeech() {
+    reading.value?.let { Speech.stop(it) }
 }
 
 private object Speech {
@@ -85,7 +91,7 @@ private object Speech {
                         while (index < parts.size) {
                             val bytes = next.await()
                             if (index < parts.lastIndex) next = fetch(parts[index + 1])
-                            play(bytes)
+                            Playback.output.withLock { play(bytes) }
                             index++
                         }
                     } }
@@ -96,7 +102,10 @@ private object Speech {
                     speechFallback.tryEmit(Unit)
                 }
             }
-            offline(context, parts.drop(index).joinToString(""), language, error, ::advance)
+            Playback.output.withLock {
+                ensureActive()
+                offline(context, parts.drop(index).joinToString(""), language, error, ::advance)
+            }
         }
     }
 

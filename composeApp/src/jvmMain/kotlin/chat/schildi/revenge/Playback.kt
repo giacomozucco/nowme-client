@@ -74,7 +74,7 @@ internal object Playback {
     var speed by mutableStateOf(1f)
         private set
     private var queue = emptyList<Recording>()
-    private val output = Mutex()
+    internal val output = Mutex()
     private var worker: Job? = null
     private var lastSave = 0L
 
@@ -138,6 +138,7 @@ internal object Playback {
     }
 
     private fun start(track: Recording) {
+        chat.schildi.revenge.compose.destination.conversation.event.stopSpeech()
         worker?.cancel()
         current = track
         playing = true
