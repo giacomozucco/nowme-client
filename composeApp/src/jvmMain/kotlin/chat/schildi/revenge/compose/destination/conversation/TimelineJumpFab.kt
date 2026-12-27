@@ -25,6 +25,7 @@ fun TimelineJumpFab(
     action: Action.Conversation,
     modifier: Modifier = Modifier,
     isVisible: Boolean = true,
+    unread: Long = 0,
 ) {
     // Always reserve space
     Box(modifier.size(Dimens.Conversation.jumpToMessageFab)) {
@@ -34,16 +35,22 @@ fun TimelineJumpFab(
             exit = scaleOut(animationSpec = tween(), targetScale = 0.8f) + fadeOut(animationSpec = tween()),
         ) {
             val focusId = rememberFocusId()
-            OverlayIconButton(
-                icon,
-                contentDescription,
-                focusId = focusId,
-                actionProvider = actionProvider(
-                    primaryAction = InteractionAction.HandleAction(focusId, action),
-                ),
-                iconSize = Dimens.Conversation.jumpToMessageFabIcon,
-                buttonSize = Dimens.Conversation.jumpToMessageFab
-            )
+            androidx.compose.material3.BadgedBox(badge = {
+                if (unread > 0) androidx.compose.material3.Badge {
+                    androidx.compose.material3.Text(if (unread > 99) "99+" else unread.toString())
+                }
+            }) {
+                OverlayIconButton(
+                    icon,
+                    contentDescription,
+                    focusId = focusId,
+                    actionProvider = actionProvider(
+                        primaryAction = InteractionAction.HandleAction(focusId, action),
+                    ),
+                    iconSize = Dimens.Conversation.jumpToMessageFabIcon,
+                    buttonSize = Dimens.Conversation.jumpToMessageFab
+                )
+            }
         }
     }
 }
