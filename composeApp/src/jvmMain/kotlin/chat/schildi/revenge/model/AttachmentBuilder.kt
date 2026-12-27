@@ -136,10 +136,10 @@ fun MessageType.isForwardable() = when (this) {
     is ImageMessageType,
     is VideoMessageType,
     is TextLikeMessageType -> true
+    is VoiceMessageType -> mediaShape().inlineAudio
     // Stickers are *special* (not the same as other m.message types), for now we can send them but not forward yet.
     is StickerMessageType -> false
     // Following are not supported yet
-    is VoiceMessageType,
     is GalleryMessageType,
     is LocationMessageType,
     is OtherMessageType -> false

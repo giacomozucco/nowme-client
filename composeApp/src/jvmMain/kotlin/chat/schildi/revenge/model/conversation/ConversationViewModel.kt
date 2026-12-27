@@ -101,6 +101,7 @@ import chat.schildi.revenge.model.fileOrNull
 import chat.schildi.revenge.model.getCurrentCompletionEntity
 import chat.schildi.revenge.model.intentionalMentions
 import chat.schildi.revenge.model.isForwardable
+import chat.schildi.revenge.model.mediaShape
 import chat.schildi.revenge.model.platformOnMessageSent
 import chat.schildi.revenge.model.sendsNewTimelineMessage
 import chat.schildi.revenge.model.shouldApplyMediaPolicy
@@ -2856,6 +2857,12 @@ class ConversationViewModel(
 
                     Action.Event.ForwardMessage -> {
                         val content = event.content as? MessageContent ?: return@run ActionResult.Inapplicable
+                        // Preserve voice markers and audio details via the SDK message forwarder.
+                        if (content.type.mediaShape().voice) {
+                            event.eventId ?: return@run ActionResult.Inapplicable
+                            forwardSelection(listOf(event))
+                            return@run ActionResult.Success()
+                        }
                         val share = when (val type = content.type) {
                             is TextLikeMessageType -> PendingShare(
                                 textContent = formattedBodyToComposerContent(
