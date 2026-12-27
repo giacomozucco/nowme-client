@@ -582,7 +582,19 @@ internal data class NormalUndo(
 
 internal suspend fun BaseRoom.setImportant(
     value: Boolean?, undo: NormalUndo? = null, committed: (NormalUndo) -> Unit = {},
-) = transition(true, value, undo, committed)
+) = importanceResult { transition(true, value, undo, committed) }
+
+// SDK calls may throw before returning their Result, including during rollback.
+internal suspend fun importanceResult(action: suspend () -> Result<Unit>): Result<Unit> = try {
+    action().also { result ->
+        val error = result.exceptionOrNull()
+        if (error is kotlinx.coroutines.CancellationException) throw error
+    }
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (error: Exception) {
+    Result.failure(error)
+}
 
 internal suspend fun BaseRoom.setArchived(value: Boolean?) = transition(false, value, null) {}
 
