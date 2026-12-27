@@ -16,6 +16,9 @@ class RecordingTest {
             VideoMessageType("video", null, null, source, null).mediaShape())
         assertEquals(MediaShape(), ImageMessageType("image", null, null, source, null).mediaShape())
         assertFalse(MediaShape(MediaMode.STREAM).inlineAudio)
+        assertTrue(MediaShape(MediaMode.STREAM).transcribable)
+        assertTrue(MediaShape(MediaMode.PREREC, MediaMode.PREREC).transcribable)
+        assertFalse(MediaShape().transcribable)
     }
 
     @Test fun history() {
@@ -23,6 +26,7 @@ class RecordingTest {
         try {
             val file = dir.resolve("state")
             val history = Listening(file, 2)
+            history.save()
             history["a/1"] = Progress(50, 100)
             assertFalse(history["a/1"].heard)
             history["b/1"] = Progress(10, 100, true)
@@ -37,6 +41,19 @@ class RecordingTest {
             assertEquals(1.5f, restored.speed)
             restored.retain(listOf("b"))
             assertEquals(Progress(), restored["a/1"])
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun malformedHistoryDoesNotHideLaterEntries() {
+        val dir = createTempDirectory().toFile()
+        try {
+            val file = dir.resolve("state")
+            file.writeText("0=bad\n1=x,2,true,false,a/1\n2=10,20,true,false,a/2\n")
+            val restored = Listening(file)
+            assertEquals(1f, restored.speed)
+            assertEquals(Progress(10, 20, true), restored["a/2"])
         } finally {
             dir.deleteRecursively()
         }

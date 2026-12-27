@@ -96,7 +96,7 @@ internal fun RecordingControls(track: Recording, own: Boolean, timeline: () -> L
             DurationFormat.formatMediaDuration(progress.duration.milliseconds), style = MaterialTheme.typography.bodySmall)
     }
     if (active && Playback.failed) Text(stringResource(Res.string.voice_failed))
-    if (voice != null && track.shape.transcribable) Transcript(track.event.value, voice, own)
+    if (track.shape.transcribable) Transcript(track.event.value, track.type, own)
 }
 
 @Composable

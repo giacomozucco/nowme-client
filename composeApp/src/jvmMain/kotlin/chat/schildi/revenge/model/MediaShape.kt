@@ -11,7 +11,7 @@ data class MediaShape(
     val voice: Boolean = false,
 ) {
     val inlineAudio get() = audio == MediaMode.PREREC && video == MediaMode.NONE
-    val transcribable get() = inlineAudio && voice
+    val transcribable get() = audio != MediaMode.NONE
 }
 
 fun MessageType.mediaShape() = when (this) {

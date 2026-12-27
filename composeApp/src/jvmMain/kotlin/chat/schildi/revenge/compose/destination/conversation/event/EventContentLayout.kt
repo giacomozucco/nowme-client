@@ -193,6 +193,7 @@ fun EventContentLayout(
                     }
                     is VideoMessageType -> {
                         VideoMessage(eventId, contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
+                        eventId?.let { Transcript(it.value, contentType, isOwn) }
                     }
                     is VoiceMessageType -> {
                         VoiceMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState, controls = audioControls)

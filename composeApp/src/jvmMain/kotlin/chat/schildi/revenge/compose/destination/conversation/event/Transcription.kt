@@ -20,7 +20,7 @@ import chat.schildi.revenge.preferences.checkServer
 import chat.schildi.revenge.preferences.withVoiceServer
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.media.toFile
-import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType
+import io.element.android.libraries.matrix.api.timeline.item.event.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.stringResource
@@ -39,7 +39,7 @@ private sealed interface State {
     data class Done(val text: String, val alternative: String? = null, val english: Boolean = false) : State
 }
 
-private data class Request(val endpoint: String, val voice: VoiceMessageType)
+private data class Request(val endpoint: String, val voice: MessageTypeWithAttachment)
 private val permits = kotlinx.coroutines.sync.Semaphore(2)
 
 private object transcripts {
@@ -105,41 +105,51 @@ private fun java.io.InputStream.readResponse(): String = use {
 }
 
 @Composable
-internal fun transcriptionEntry(session: SessionId, event: String, voice: VoiceMessageType): ContextMenuCallbackEntry? {
+internal fun transcriptionEntry(session: SessionId, event: String, type: MessageType?): ContextMenuCallbackEntry? {
+    val voice = type as? MessageTypeWithAttachment ?: return null
     val endpoint = voiceServer(session.value)
     val key = Key(session, event)
     if (endpoint.isEmpty() || !voice.mediaShape().transcribable) return null
     return ContextMenuCallbackEntry(Res.string.voice_transcribe.toStringHolder(), action = {
-        transcripts.hidden.remove(key)
-        if (transcripts[key] == null || transcripts[key] == State.Failed) {
-            start(key, Request("$endpoint/trascrivi", voice))
+        withContext(Dispatchers.Main) {
+            transcripts.hidden.remove(key)
+            if (transcripts[key] == null || transcripts[key] == State.Failed) {
+                start(key, Request("$endpoint/trascrivi", voice))
+            }
         }
         ActionResult.Success()
     })
 }
 
 @Composable
-internal fun Transcript(event: String, voice: VoiceMessageType, own: Boolean) {
+internal fun Transcript(event: String, voice: MessageTypeWithAttachment, own: Boolean) {
     val key = Key(LocalSessionId.current ?: return, event)
     val endpoint = voiceServer(key.session.value)
-    val auto = ScPrefs.AUTO_TRANSCRIBE.value() && !own
+    val auto = ScPrefs.AUTO_TRANSCRIBE.value() && !own && voice.mediaShape().voice
     val state = transcripts[key]
     val request = Request("$endpoint/trascrivi", voice)
     var visible by remember(key) { mutableStateOf(false) }
-    LaunchedEffect(key, auto, endpoint, visible) {
-        if (transcripts[key] != null) return@LaunchedEffect
+    var checked by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) {
+        if (transcripts[key] != null || key in transcripts.jobs) return@LaunchedEffect
         val job = currentCoroutineContext().job
         transcripts.jobs[key] = job
-        val cached = try {
-            withContext(Dispatchers.IO) { cachedTranscript(key) }
+        try {
+            val cached = withContext(Dispatchers.IO) { cachedTranscript(key) }
+            if (cached != null && transcripts[key] == null) transcripts[key] = cached
+            checked = true
         } finally {
             transcripts.jobs.remove(key, job)
         }
-        if (transcripts[key] == null) {
-            if (cached != null) transcripts[key] = cached
-            else if (auto && visible && endpoint.isNotEmpty()) start(key, request)
+    }
+    LaunchedEffect(key, auto, endpoint, visible, checked) {
+        if (!checked || !auto || !visible || endpoint.isEmpty()) return@LaunchedEffect
+        delay(300)
+        if (transcripts[key] == null && key !in transcripts.jobs) {
+            start(key, request, this)
         }
     }
+    if (endpoint.isEmpty() && state == null) return
     val hidden = transcripts.hidden[key] == true
     val label = stringResource(Res.string.voice_transcribe)
     TextButton(
@@ -179,7 +189,12 @@ private suspend fun transcribe(key: Key, request: Request, owner: Job): State.Do
     val uri = URI(request.endpoint)
     require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.fragment == null && uri.query == null)
     val loader = checkNotNull(UiState.currentClientFor(key.session)).matrixMediaLoader
-    val mime = request.voice.info?.mimetype?.takeIf { it.matches(Regex("audio/[a-zA-Z0-9.+-]+")) } ?: "audio/ogg"
+    val mime = when (val type = request.voice) {
+        is VoiceMessageType -> type.info?.mimetype
+        is AudioMessageType -> type.info?.mimetype
+        is VideoMessageType -> type.info?.mimetype
+        else -> null
+    }?.takeIf { it.matches(Regex("(audio|video)/[a-zA-Z0-9.+-]+")) } ?: "audio/ogg"
     return loader.downloadMediaFile(
         source = request.voice.source, mimeType = mime, filename = null, useCache = false,
     ).getOrThrow().use { media ->
@@ -224,16 +239,19 @@ private suspend fun transcribe(key: Key, request: Request, owner: Job): State.Do
     }
 }
 
-private fun start(key: Key, state: Request) {
+private fun start(key: Key, state: Request, scope: CoroutineScope = GlobalActionsScope) {
     transcripts[key] = State.Loading
     transcripts.jobs.remove(key)?.cancel()
-    val job = GlobalActionsScope.launch(Dispatchers.Main, start = CoroutineStart.LAZY) {
+    scope.launch(Dispatchers.Main, start = CoroutineStart.UNDISPATCHED) {
+        val requestJob = currentCoroutineContext().job
+        transcripts.jobs[key] = requestJob
         try {
             permits.withPermit {
                 withVoiceServer(key.session.value, state.endpoint.removeSuffix("/trascrivi")) {
                     val owner = currentCoroutineContext().job
                     val task = GlobalActionsScope.async(Dispatchers.IO) {
-                        cachedTranscript(key) ?: transcribe(key, state, owner)
+                        if (scope === GlobalActionsScope) cachedTranscript(key) ?: transcribe(key, state, owner)
+                        else transcribe(key, state, owner)
                     }
                     try {
                         transcripts[key] = withTimeoutOrNull(120_000) { task.await() } ?: State.Failed
@@ -246,13 +264,12 @@ private fun start(key: Key, state: Request) {
             if (transcripts.jobs[key] === currentCoroutineContext().job) transcripts.remove(key)
             throw cancelled
         } catch (failure: Exception) {
+            ensureActive()
             transcripts[key] = State.Failed
         } finally {
             transcripts.jobs.remove(key, currentCoroutineContext().job)
         }
     }
-    transcripts.jobs[key] = job
-    job.start()
 }
 
 private fun parseTranscript(response: String): State.Done {
