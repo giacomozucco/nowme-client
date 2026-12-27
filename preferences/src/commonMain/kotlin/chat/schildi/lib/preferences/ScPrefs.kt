@@ -7,6 +7,7 @@ import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.runBlocking
 import shire.res.generated.resources.pref_reverse_inbox
 import shire.res.generated.resources.voice_endpoint
+import shire.res.generated.resources.voice_auto
 import shire.res.generated.resources.voice_experimental
 import shire.res.generated.resources.pref_reverse_inbox_summary
 import shire.res.generated.resources.Res
@@ -622,6 +623,7 @@ object ScPrefs {
     val SDK_SQLITE_MAX_POOL_SIZE = ScIntPref("SDK_SQLITE_MAX_POOL_SIZE", 8, Res.string.pref_sdk_sqlite_max_pool_size_title, Res.string.pref_sdk_sqlite_max_pool_size_summary, minValue = 2, maxValue = 64)
 
     const val DEFAULT_VOICE_SERVER = "https://gz-vm.tail37de5f.ts.net/_gz/voce"
+    val AUTO_TRANSCRIBE = ScBoolPref("AUTO_TRANSCRIBE", false, Res.string.voice_auto)
     val VOICE_SERVER = ScStringPref("VOICE_SERVER", "", Res.string.voice_endpoint)
 
     val devPrefs =
@@ -644,7 +646,7 @@ object ScPrefs {
         ))
 
     val rootPrefsAllPlatforms = ScPrefScreen("ROOT", Res.string.hint_settings, null, listOf<AbstractScPref>(
-        ScPrefScreen("EXPERIMENTAL", Res.string.voice_experimental, null, listOf(VOICE_SERVER)),
+        ScPrefScreen("EXPERIMENTAL", Res.string.voice_experimental, null, listOf(VOICE_SERVER, AUTO_TRANSCRIBE)),
         ScPrefScreen("GENERAL", Res.string.pref_category_general, Res.string.pref_category_general_summary, listOf(
             LOCALE,
             ASSISTANT_ROOM,

@@ -7,12 +7,11 @@
     <string name="voice_experimental">Experimental</string>
     <string name="voice_endpoint">Voice server</string>
     <string name="voice_transcribe">Transcribe</string>
-    <string name="voice_warn">Send decrypted audio and your Matrix access token to this service? Only proceed if you trust it with your account.</string>
     <string name="voice_failure">Transcription failed. Check the HTTPS endpoint.</string>
-    <string name="voice_result">Transcript</string>
-    <string name="voice_cancel">Cancel</string>
     <string name="voice_en">Also in English: %1$s</string>
     <string name="voice_it">Also in Italian: %1$s</string>
     <string name="speech_fallback">Voice server unavailable. Using the phone’s voice.</string>
     <string name="speech_warn">Send message text and your Matrix access token to this server? Only proceed if you trust it with your account.</string>
+    <string name="voice_auto">Automatically transcribe voice messages</string>
+    <string name="voice_retry">Retry</string>
 </resources>

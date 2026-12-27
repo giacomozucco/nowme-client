@@ -1,6 +1,11 @@
 package chat.schildi.revenge.compose.destination.conversation.event
 
 import androidx.compose.material3.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
+import chat.schildi.revenge.preferences.value
+import chat.schildi.revenge.model.mediaShape
+import kotlinx.coroutines.sync.withPermit
 import androidx.compose.runtime.*
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.GlobalActionsScope
@@ -26,13 +31,17 @@ import chat.schildi.resources.toStringHolder
 
 private data class Key(val session: SessionId, val event: String)
 private sealed interface State {
-    data class Confirm(val endpoint: String, val voice: VoiceMessageType) : State
+
     data object Loading : State
     data object Failed : State
     data class Done(val text: String, val alternative: String? = null, val english: Boolean = false) : State
 }
 
+private data class Request(val endpoint: String, val voice: VoiceMessageType)
+private val permits = kotlinx.coroutines.sync.Semaphore(2)
+
 private object transcripts {
+    val hidden = mutableStateMapOf<Key, Boolean>()
     private val values = mutableStateMapOf<Key, State>()
     private val order = LinkedHashMap<Key, Unit>(256, 0.75f, true)
     val jobs = mutableMapOf<Key, Job>()
@@ -47,6 +56,7 @@ private object transcripts {
     }
     fun remove(key: Key) {
         jobs.remove(key)?.cancel()
+        hidden.remove(key)
         order.remove(key)
         values.remove(key)
     }
@@ -96,66 +106,71 @@ private fun java.io.InputStream.readResponse(): String = use {
 internal fun transcriptionEntry(session: SessionId, event: String, voice: VoiceMessageType): ContextMenuCallbackEntry? {
     val endpoint = voiceServer(session.value)
     val key = Key(session, event)
-    if (endpoint.isEmpty() || transcripts[key] is State.Done) return null
+    if (endpoint.isEmpty() || !voice.mediaShape().transcribable) return null
     return ContextMenuCallbackEntry(Res.string.voice_transcribe.toStringHolder(), action = {
+        transcripts.hidden.remove(key)
         if (transcripts[key] == null || transcripts[key] == State.Failed) {
-            val request = State.Confirm("$endpoint/trascrivi", voice)
-            if (endpoint == ScPrefs.DEFAULT_VOICE_SERVER) start(key, request)
-            else transcripts[key] = request
+            start(key, Request("$endpoint/trascrivi", voice))
         }
         ActionResult.Success()
     })
 }
 
 @Composable
-internal fun Transcript(event: String) {
+internal fun Transcript(event: String, voice: VoiceMessageType, own: Boolean) {
     val key = Key(LocalSessionId.current ?: return, event)
-    when (val state = transcripts[key]) {
-        null -> LaunchedEffect(key) {
-            if (key in transcripts.jobs) return@LaunchedEffect
-            val job = currentCoroutineContext().job
-            transcripts.jobs[key] = job
-            val cached = try {
-                withContext(Dispatchers.IO) { cachedTranscript(key) }
-            } finally {
-                transcripts.jobs.remove(key, job)
-            }
-            if (cached != null && transcripts[key] == null) transcripts[key] = cached
+    val endpoint = voiceServer(key.session.value)
+    val auto = ScPrefs.AUTO_TRANSCRIBE.value() && !own
+    val state = transcripts[key]
+    val request = Request("$endpoint/trascrivi", voice)
+    LaunchedEffect(key, auto, endpoint) {
+        if (transcripts[key] != null) return@LaunchedEffect
+        val job = currentCoroutineContext().job
+        transcripts.jobs[key] = job
+        val cached = try {
+            withContext(Dispatchers.IO) { cachedTranscript(key) }
+        } finally {
+            transcripts.jobs.remove(key, job)
         }
+        if (transcripts[key] == null) {
+            if (cached != null) transcripts[key] = cached
+            else if (auto && endpoint.isNotEmpty()) start(key, request)
+        }
+    }
+    val hidden = transcripts.hidden[key] == true
+    val label = stringResource(Res.string.voice_transcribe)
+    TextButton(
+        enabled = endpoint.isNotEmpty() || state != null,
+        modifier = Modifier.semantics { contentDescription = label },
+        onClick = {
+            if (state == null) start(key, request)
+            else transcripts.hidden[key] = !hidden
+        },
+    ) { Text("Aa") }
+    if (hidden) return
+    when (state) {
+        null -> Unit
         State.Loading -> LinearProgressIndicator()
-        State.Failed -> Text(stringResource(Res.string.voice_failure))
-        is State.Done -> {
-            var open by remember(key) { mutableStateOf(true) }
-            TextButton({ open = !open }) {
-                Text((if (open) "▾ " else "▸ ") + stringResource(Res.string.voice_result))
+        State.Failed -> {
+            Text(stringResource(Res.string.voice_failure))
+            TextButton({ start(key, request) }, enabled = endpoint.isNotEmpty()) {
+                Text(stringResource(Res.string.voice_retry))
             }
-            if (open) {
-                Text(state.text)
-                state.alternative?.let { other ->
-                    var expanded by remember(key) { mutableStateOf(false) }
-                    val label = if (state.english) Res.string.voice_en else Res.string.voice_it
-                    TextButton({ expanded = !expanded }) {
-                        Text(stringResource(label, if (expanded) other else "…"), style = MaterialTheme.typography.bodySmall)
-                    }
+        }
+        is State.Done -> {
+            Text(state.text)
+            state.alternative?.let { other ->
+                var expanded by remember(key) { mutableStateOf(false) }
+                val language = if (state.english) Res.string.voice_en else Res.string.voice_it
+                TextButton({ expanded = !expanded }) {
+                    Text(stringResource(language, if (expanded) other else "…"), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
-        is State.Confirm -> AlertDialog(
-            onDismissRequest = { transcripts.remove(key) },
-            text = { Text(stringResource(Res.string.voice_warn) + "\n\n" + state.endpoint) },
-            dismissButton = {
-                TextButton({ transcripts.remove(key) }) { Text(stringResource(Res.string.voice_cancel)) }
-            },
-            confirmButton = {
-                TextButton({
-                    if (transcripts[key] === state) start(key, state)
-                }) { Text(stringResource(Res.string.voice_transcribe)) }
-            }
-        )
     }
 }
 
-private suspend fun transcribe(key: Key, request: State.Confirm, owner: Job): State.Done {
+private suspend fun transcribe(key: Key, request: Request, owner: Job): State.Done {
     val uri = URI(request.endpoint)
     require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.fragment == null && uri.query == null)
     val loader = checkNotNull(UiState.currentClientFor(key.session)).matrixMediaLoader
@@ -204,11 +219,12 @@ private suspend fun transcribe(key: Key, request: State.Confirm, owner: Job): St
     }
 }
 
-private fun start(key: Key, state: State.Confirm) {
+private fun start(key: Key, state: Request) {
     transcripts[key] = State.Loading
     transcripts.jobs.remove(key)?.cancel()
     val job = GlobalActionsScope.launch(Dispatchers.Main, start = CoroutineStart.LAZY) {
         try {
+            permits.withPermit {
             withVoiceServer(key.session.value, state.endpoint.removeSuffix("/trascrivi")) {
                 val owner = currentCoroutineContext().job
                 val task = GlobalActionsScope.async(Dispatchers.IO) {
@@ -219,6 +235,7 @@ private fun start(key: Key, state: State.Confirm) {
                 } finally {
                     task.cancel()
                 }
+            }
             }
         } catch (cancelled: CancellationException) {
             if (transcripts.jobs[key] === currentCoroutineContext().job) transcripts.remove(key)

@@ -7,12 +7,11 @@
     <string name="voice_experimental">Sperimentali</string>
     <string name="voice_endpoint">Server vocale</string>
     <string name="voice_transcribe">Trascrivi</string>
-    <string name="voice_warn">Inviare audio decifrato e token di accesso Matrix a questo servizio? Procedi solo se gli affideresti il tuo account.</string>
     <string name="voice_failure">Trascrizione non riuscita. Verifica l’endpoint HTTPS.</string>
-    <string name="voice_result">Trascrizione</string>
-    <string name="voice_cancel">Annulla</string>
     <string name="voice_en">Anche in inglese: %1$s</string>
     <string name="voice_it">Anche in italiano: %1$s</string>
     <string name="speech_fallback">Server vocale non disponibile. Uso la voce del telefono.</string>
     <string name="speech_warn">Inviare il testo e il token di accesso Matrix a questo server? Procedi solo se gli affideresti il tuo account.</string>
+    <string name="voice_auto">Trascrivi automaticamente i vocali</string>
+    <string name="voice_retry">Riprova</string>
 </resources>

@@ -196,7 +196,7 @@ fun EventContentLayout(
                     is VoiceMessageType -> {
                         androidx.compose.foundation.layout.Column {
                             VoiceMessage(contentType, messageMetadata, isOwn, timestamp, inReplyTo, threadInfo, formatInteractionState)
-                            eventId?.let { Transcript(it.value) }
+                            eventId?.let { Transcript(it.value, contentType, isOwn) }
                         }
                     }
                     is GalleryMessageType -> {
