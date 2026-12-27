@@ -909,7 +909,7 @@ class ConversationViewModel(
     val timelineItemsState = combine(
         rawTimelineItems, searchQuery, hidden.ids
     ) { raw, query, excluded ->
-        val items = raw?.filterNot { (it as? MatrixTimelineItem.Event)?.eventId?.value in excluded }
+        val items = if (excluded.isEmpty()) raw else raw?.filterNot { (it as? MatrixTimelineItem.Event)?.eventId?.value in excluded }
         if (query.isNullOrBlank() || items == null) {
             items
         } else {
