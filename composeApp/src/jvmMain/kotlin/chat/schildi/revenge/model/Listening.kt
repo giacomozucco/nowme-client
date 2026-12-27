@@ -39,10 +39,19 @@ class Listening(private val file: File, private val limit: Int = 500) {
         entries.keys.removeAll { id -> sessions.none { id.startsWith("$it/") } }
     }
 
-    fun save() {
+    fun save() = snapshot().invoke()
+
+    // Capture on the playback thread, serialize on the single IO writer.
+    fun snapshot(): () -> Unit {
+        val copy = entries.toList()
+        val rate = speed
+        return { write(copy, rate) }
+    }
+
+    private fun write(copy: List<Pair<String, Progress>>, rate: Float) {
         val data = Properties()
-        data["speed"] = speed.toString()
-        entries.entries.forEachIndexed { index, (id, p) ->
+        data["speed"] = rate.toString()
+        copy.forEachIndexed { index, (id, p) ->
             data["$index"] = "${p.position},${p.duration},${p.heard},${p.finished},$id"
         }
         runCatching {

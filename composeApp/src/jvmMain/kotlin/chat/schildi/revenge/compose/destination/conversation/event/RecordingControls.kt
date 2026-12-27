@@ -45,7 +45,8 @@ internal fun RecordingControls(track: Recording, own: Boolean, timeline: () -> L
     val active = Playback.current?.id == track.id
     val progress = Playback.progress(track)
     val voice = track.type as? VoiceMessageType
-    val fraction = if (progress.finished) 1f else
+    var preview by remember(track) { mutableStateOf<Float?>(null) }
+    val fraction = preview ?: if (progress.finished) 1f else
         (progress.position.toFloat() / progress.duration.coerceAtLeast(1)).coerceIn(0f, 1f)
     val color = LocalContentColor.current
     val seekLabel = stringResource(Res.string.voice_seek)
@@ -65,11 +66,17 @@ internal fun RecordingControls(track: Recording, own: Boolean, timeline: () -> L
                 detectTapGestures { Playback.seek(track, it.x / size.width) }
             }
             .pointerInput(track) {
-                var x = 0f
                 detectHorizontalDragGestures(
-                    onDragStart = { x = it.x },
-                    onHorizontalDrag = { change, _ -> change.consume(); x = change.position.x },
-                    onDragEnd = { Playback.seek(track, x / size.width) },
+                    onDragStart = { preview = (it.x / size.width).coerceIn(0f, 1f) },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        preview = (change.position.x / size.width).coerceIn(0f, 1f)
+                    },
+                    onDragCancel = { preview = null },
+                    onDragEnd = {
+                        preview?.let { Playback.seek(track, it) }
+                        preview = null
+                    },
                 )
             }) {
             val count = (size.width / (Dimens.Conversation.AudioWaveform.lineWidth + Dimens.Conversation.AudioWaveform.linePadding).toPx()).toInt().coerceAtLeast(1)

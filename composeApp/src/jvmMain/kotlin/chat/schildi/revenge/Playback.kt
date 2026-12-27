@@ -8,6 +8,8 @@ import io.element.android.libraries.matrix.api.media.toFile
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.event.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 internal expect suspend fun playRecording(file: File, offset: Long, speed: Float, tick: (Long, Long) -> Unit)
@@ -34,6 +36,18 @@ internal fun EventTimelineItem.recording(session: SessionId, room: RoomId): Reco
 
 internal object Playback {
     private val history by lazy { Listening(File(ScAppDirs.getUserDataDir(), "listening.properties")) }
+    private val saves = kotlinx.coroutines.channels.Channel<() -> Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    init {
+        GlobalActionsScope.launch(Dispatchers.IO) {
+            for (write in saves) write()
+        }
+    }
+
+    private fun persist() {
+        saves.trySend(history.snapshot())
+    }
+
     private var revision by mutableStateOf(0)
     var current by mutableStateOf<Recording?>(null)
         private set
@@ -44,6 +58,7 @@ internal object Playback {
     var speed by mutableStateOf(history.speed)
         private set
     private var queue = emptyList<Recording>()
+    private val output = Mutex()
     private var worker: Job? = null
     private var lastSave = 0L
 
@@ -58,14 +73,14 @@ internal object Playback {
         revision++
         if (flush || System.nanoTime() - lastSave > 2_000_000_000L) {
             lastSave = System.nanoTime()
-            history.save()
+            persist()
         }
     }
 
     fun retain(ids: List<SessionId>) {
         if (current?.let { it.session !in ids } == true) close()
         history.retain(ids.map { it.value })
-        history.save()
+        persist()
         revision++
     }
 
@@ -75,13 +90,13 @@ internal object Playback {
         failed = false
         current = null
         queue = emptyList()
-        history.save()
+        persist()
     }
 
     fun cycle() {
         speed = nextSpeed(speed)
         history.speed = speed
-        history.save()
+        persist()
         if (playing) current?.let { start(it) }
     }
 
@@ -95,7 +110,7 @@ internal object Playback {
         if (current?.id == track.id && playing) {
             worker?.cancel()
             playing = false
-            history.save()
+            persist()
             return
         }
         if (current?.id != track.id || items.isNotEmpty()) {
@@ -107,8 +122,7 @@ internal object Playback {
     }
 
     private fun start(track: Recording) {
-        val previous = worker
-        previous?.cancel()
+        worker?.cancel()
         current = track
         playing = true
         failed = false
@@ -116,13 +130,16 @@ internal object Playback {
         val offset = if (saved.finished) 0 else saved.position
         worker = GlobalActionsScope.launch(Dispatchers.Main) {
             try {
-                withContext(NonCancellable) { previous?.join() }
-                ensureActive()
-                val loader = checkNotNull(UiState.currentClientFor(track.session)).matrixMediaLoader
-                loader.downloadMediaFile(source = track.type.source, mimeType = track.mime ?: "audio/ogg",
-                    filename = null, useCache = true).getOrThrow().use { media ->
-                    playRecording(media.toFile(), offset, speed) { pos, duration ->
-                        update(track, Progress(pos, duration, heard = true), false)
+                output.withLock {
+                    val loader = checkNotNull(UiState.currentClientFor(track.session)).matrixMediaLoader
+                    loader.downloadMediaFile(
+                        source = track.type.source, mimeType = track.mime ?: "audio/ogg",
+                        filename = null, useCache = true,
+                    ).getOrThrow().use { media ->
+                        ensureActive()
+                        playRecording(media.toFile(), offset, speed) { pos, duration ->
+                            update(track, Progress(pos, duration.takeIf { it > 0 } ?: track.duration, heard = true), false)
+                        }
                     }
                 }
                 ensureActive()

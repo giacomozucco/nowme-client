@@ -2,6 +2,8 @@ package chat.schildi.revenge.compose.destination.conversation.event
 
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.*
 import chat.schildi.revenge.preferences.value
 import chat.schildi.revenge.model.mediaShape
@@ -123,7 +125,8 @@ internal fun Transcript(event: String, voice: VoiceMessageType, own: Boolean) {
     val auto = ScPrefs.AUTO_TRANSCRIBE.value() && !own
     val state = transcripts[key]
     val request = Request("$endpoint/trascrivi", voice)
-    LaunchedEffect(key, auto, endpoint) {
+    var visible by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key, auto, endpoint, visible) {
         if (transcripts[key] != null) return@LaunchedEffect
         val job = currentCoroutineContext().job
         transcripts.jobs[key] = job
@@ -134,14 +137,16 @@ internal fun Transcript(event: String, voice: VoiceMessageType, own: Boolean) {
         }
         if (transcripts[key] == null) {
             if (cached != null) transcripts[key] = cached
-            else if (auto && endpoint.isNotEmpty()) start(key, request)
+            else if (auto && visible && endpoint.isNotEmpty()) start(key, request)
         }
     }
     val hidden = transcripts.hidden[key] == true
     val label = stringResource(Res.string.voice_transcribe)
     TextButton(
         enabled = endpoint.isNotEmpty() || state != null,
-        modifier = Modifier.semantics { contentDescription = label },
+        modifier = Modifier.onGloballyPositioned {
+            visible = !it.boundsInWindow().isEmpty
+        }.semantics { contentDescription = label },
         onClick = {
             if (state == null) start(key, request)
             else transcripts.hidden[key] = !hidden
