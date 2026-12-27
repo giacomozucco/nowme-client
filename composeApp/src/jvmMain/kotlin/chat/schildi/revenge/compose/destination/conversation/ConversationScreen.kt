@@ -555,8 +555,11 @@ fun ConversationScreen(
                         else -> false
                     }
                     val showJumpToBottom = !isBottomVisible.value
+                    val bottomOverlay = if (viewModel.modeSupportsComposer) Modifier else {
+                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    }
                     Column(
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(Dimens.windowPadding),
+                        modifier = Modifier.align(Alignment.BottomEnd).then(bottomOverlay).padding(Dimens.windowPadding),
                         verticalArrangement = Dimens.verticalArrangement,
                     ) {
                         val showUnreadFabForInput = !keyHandler.keyboardPrimaryWithoutSettingOverride.collectAsState().value
@@ -574,7 +577,7 @@ fun ConversationScreen(
                             unread = roomInfo?.numUnreadMessages ?: 0L,
                         )
                     }
-                    DeleteMessages(viewModel, Modifier.align(Alignment.BottomCenter))
+                    DeleteMessages(viewModel, Modifier.align(Alignment.BottomCenter).then(bottomOverlay))
                 }
 
                 val identityStateViolations = viewModel.identityStateViolations.collectAsState(null).value ?: persistentListOf()

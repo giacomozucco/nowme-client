@@ -2521,7 +2521,9 @@ class ConversationViewModel(
     internal data class DeleteResult(val deleted: Int, val hiddenCount: Int, val errors: Int, val undo: Set<String>)
     internal val deleteResults = kotlinx.coroutines.channels.Channel<DeleteResult>(kotlinx.coroutines.channels.Channel.UNLIMITED)
 
-    internal suspend fun limits() = deleteLimits(baseRoom.value?.fetchFullRoomState()?.getOrNull().orEmpty())
+    internal suspend fun limits() = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        deleteLimits(baseRoom.value?.fetchFullRoomState()?.getOrNull().orEmpty())
+    }
 
     internal fun deleteMessages(messages: List<EventTimelineItem>, everyone: Boolean, limits: DeleteLimits) {
         deletion.value = emptyList()

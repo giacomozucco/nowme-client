@@ -11,7 +11,7 @@ private val writes = Mutex()
 
 internal class HiddenEvents(private val room: RoomId) {
     val ids = kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>())
-    private var stale: Set<String>? = null
+    private var awaitingSync = false
 
     private fun parse(raw: String?): Set<String> = raw?.let {
         Json.parseToJsonElement(it).jsonObject.getValue("event_ids").jsonArray
@@ -19,11 +19,18 @@ internal class HiddenEvents(private val room: RoomId) {
     }.orEmpty()
 
     suspend fun refresh(client: MatrixClient) = writes.withLock {
-        client.getRoomAccountData(room, TYPE).mapCatching { parse(it) }.onSuccess {
-            if (stale != it) {
-                ids.value = it
-                stale = null
-            }
+        val cached = client.getRoomAccountData(room, TYPE).mapCatching { parse(it) }.getOrNull()
+            ?: return@withLock
+        // Several local writes can precede a sync. Even an older intermediate
+        // value may be a real remote undo, so confirm conflicts with the server.
+        if (awaitingSync && cached != ids.value) {
+            val remote = client.fetchRoomAccountData(room, TYPE).mapCatching { parse(it) }.getOrNull()
+                ?: return@withLock
+            ids.value = remote
+            awaitingSync = remote != cached
+        } else {
+            ids.value = cached
+            awaitingSync = false
         }
     }
 
@@ -33,7 +40,7 @@ internal class HiddenEvents(private val room: RoomId) {
         val after = if (hide) ((before - events) + events).toList().takeLast(2000).toSet() else before - events
         val content = buildJsonObject { putJsonArray("event_ids") { after.forEach { add(it) } } }
         if (client.setRoomAccountData(room, TYPE, content.toString()).isFailure) return@withLock null
-        stale = before.takeUnless { it == after }
+        awaitingSync = true
         ids.value = after
         after - before
     }
