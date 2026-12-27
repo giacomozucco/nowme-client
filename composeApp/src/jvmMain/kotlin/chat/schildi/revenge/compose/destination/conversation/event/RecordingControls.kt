@@ -1,6 +1,8 @@
 package chat.schildi.revenge.compose.destination.conversation.event
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import io.element.android.libraries.matrix.api.room.CreateTimelineParams
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -88,4 +90,25 @@ internal fun RecordingControls(track: Recording, own: Boolean, timeline: () -> L
     }
     if (active && Playback.failed) Text(stringResource(Res.string.voice_failed))
     if (voice != null && track.shape.transcribable) Transcript(track.event.value, voice, own)
+}
+
+@Composable
+internal fun MiniPlayer() {
+    val track = Playback.current ?: return
+    if (!track.shape.inlineAudio) return
+    val close = stringResource(Res.string.voice_close)
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                UiState.openWindow(Destination.Conversation(track.session, track.room, CreateTimelineParams.Focused(track.event)), false)
+            }.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayerButton(Playback.playing) { Playback.toggle(track) }
+            Text(if (Playback.failed) stringResource(Res.string.voice_failed) else track.sender,
+                Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            SpeedButton()
+            IconButton(Playback::close, Modifier.semantics { contentDescription = close }) { Text("×") }
+        }
+    }
 }

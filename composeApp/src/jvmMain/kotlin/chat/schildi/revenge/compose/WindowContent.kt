@@ -70,6 +70,8 @@ fun WindowContent(
                     .fillMaxSize()
                     .windowFocusContainer(),
             ) {
+                chat.schildi.revenge.compose.destination.conversation.event.MiniPlayer()
+
                 // Actual destination content
 
                 Box(Modifier.fillMaxWidth().weight(1f)) {
