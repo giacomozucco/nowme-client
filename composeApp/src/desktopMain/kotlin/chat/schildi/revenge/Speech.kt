@@ -35,7 +35,6 @@ internal actual fun rememberSpeech(session: SessionId): (List<Reading>) -> Unit 
     return start@{ queue ->
         val stop = isReading(queue.first())
         stopSpeech()
-        reading.value = null
         if (stop) return@start
         if (base.isBlank()) {
             JOptionPane.showMessageDialog(null, error)
@@ -44,6 +43,8 @@ internal actual fun rememberSpeech(session: SessionId): (List<Reading>) -> Unit 
         if (base != ScPrefs.DEFAULT_VOICE_SERVER && JOptionPane.showConfirmDialog(
                 null, "$warning\n\n$base/leggi", title, JOptionPane.OK_CANCEL_OPTION
             ) != JOptionPane.OK_OPTION) return@start
+        // A modal Swing dialog runs a nested event loop. Recheck ownership on return.
+        stopSpeech()
         beginReading(queue.first())
         playback = GlobalActionsScope.launch(Dispatchers.Main) {
             try {

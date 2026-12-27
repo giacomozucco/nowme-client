@@ -89,7 +89,7 @@ internal fun sentences(text: String): List<String> = buildList {
 internal suspend fun download(session: SessionId, base: String, text: String, language: String): ByteArray {
     val uri = URI("$base/leggi")
     require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null)
-    val connection = uri.toURL().openConnection() as HttpsURLConnection
+    val connection = withContext(Dispatchers.IO) { uri.toURL().openConnection() as HttpsURLConnection }
     // Blocking URLConnection reads may outlive cancellation. Bound the caller's wait independently.
     val request = GlobalActionsScope.async(Dispatchers.IO) {
         try {

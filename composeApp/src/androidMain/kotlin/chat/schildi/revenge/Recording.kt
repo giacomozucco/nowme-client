@@ -23,9 +23,11 @@ internal actual suspend fun playRecording(file: File, offset: Long, speed: Float
         }
         player.prepareAsync()
         prepared.await()
+        if (done.isCompleted) return done.await()
         if (offset > 0) {
             player.seekTo(offset.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
             sought.await()
+            if (done.isCompleted) return done.await()
         }
         player.start()
         player.playbackParams = player.playbackParams.setSpeed(speed)
