@@ -21,4 +21,6 @@
     <string name="voice_unheard">Unplayed</string>
     <string name="voice_close">Close player</string>
     <string name="voice_failed">Playback failed</string>
+    <string name="read_from_here">Read from here</string>
+    <string name="stop_reading">Stop reading</string>
 </resources>

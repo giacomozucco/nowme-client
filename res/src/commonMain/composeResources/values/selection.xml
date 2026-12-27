@@ -1,7 +1,12 @@
 <resources>
     <string name="selection_failed">Forwarding failed. Choose a room on the same account and check the chat before retrying.</string>
     <string name="selection_pending">Tap a room on the same account to send %1$d messages</string>
-    <string name="selection_result">Deleted %1$s, skipped %2$s from others, failed %3$s</string>
+    <string name="selection_result">Deleted for everyone %1$s, hidden %2$s, failed %3$s</string>
+    <string name="delete_everyone">Delete for everyone</string>
+    <string name="delete_me">Delete just for me</string>
+    <string name="delete_permission">You lack permission to delete one or more messages for everyone.</string>
+    <string name="delete_unsupported">This network does not support deleting for everyone.</string>
+    <string name="delete_expired">The deletion time limit has passed for one or more messages.</string>
     <string name="selection_exit">Exit selection</string>
     <string name="selection_copy">Copy</string>
     <string name="selection_forward">Forward</string>

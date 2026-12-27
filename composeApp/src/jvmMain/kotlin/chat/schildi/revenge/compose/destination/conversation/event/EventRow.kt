@@ -27,6 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -104,6 +106,7 @@ fun EventRow(
     WithContextMenu(
         focusId,
         event.contextMenu(
+            viewModel,
             viewModel.sessionId,
             viewModel.roomId,
             roomPermissions,
@@ -116,7 +119,8 @@ fun EventRow(
         val checked = event.eventId?.let { it in selected } == true
         val handler = LocalKeyboardActionHandler.current
         val showMenu = checked && selected.size == 1 && openContextMenu != null
-        Box {
+        val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        Box(if (desktopSpeech) Modifier.hoverable(hover) else Modifier) {
             Column(
                 modifier
                     .heightIn(min = if (showMenu) 48.dp else 0.dp)
@@ -187,6 +191,12 @@ fun EventRow(
                     receipts = event.receipts,
                     roomMembersById = roomMembersById,
                 )
+            }
+            val spoken = event.reading(viewModel.sessionId)
+            if (spoken != null && (isReading(spoken) || desktopSpeech && hover.collectIsHoveredAsState().value)) {
+                Box(Modifier.align(if (event.isOwn) Alignment.TopStart else Alignment.TopEnd)) {
+                    SpeechButton(spoken)
+                }
             }
             if (selected.isNotEmpty()) {
                 // Cover nested links, reactions and media while keeping vertical scrolling available.

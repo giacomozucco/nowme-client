@@ -571,8 +571,10 @@ fun ConversationScreen(
                             stringResource(Res.string.action_jump_to_latest),
                             action = Action.Conversation.JumpToBottom,
                             isVisible = showJumpToBottom,
+                            unread = roomInfo?.numUnreadMessages ?: 0L,
                         )
                     }
+                    DeleteMessages(viewModel, Modifier.align(Alignment.BottomCenter))
                 }
 
                 val identityStateViolations = viewModel.identityStateViolations.collectAsState(null).value ?: persistentListOf()

@@ -1,7 +1,12 @@
 <resources>
     <string name="selection_failed">Inoltro fallito. Scegli una stanza dello stesso account e controlla la chat prima di riprovare.</string>
     <string name="selection_pending">Tocca una stanza dello stesso account per inviare %1$d messaggi</string>
-    <string name="selection_result">Eliminati %1$s, saltati %2$s di altri, errori %3$s</string>
+    <string name="selection_result">Eliminati per tutti %1$s, nascosti %2$s, errori %3$s</string>
+    <string name="delete_everyone">Elimina per tutti</string>
+    <string name="delete_me">Elimina solo per me</string>
+    <string name="delete_permission">Non hai il permesso di eliminare per tutti uno o più messaggi.</string>
+    <string name="delete_unsupported">Questa rete non supporta l’eliminazione per tutti.</string>
+    <string name="delete_expired">Il tempo per eliminare uno o più messaggi è scaduto.</string>
     <string name="selection_exit">Esci dalla selezione</string>
     <string name="selection_copy">Copia</string>
     <string name="selection_forward">Inoltra</string>

@@ -1,7 +1,6 @@
 package chat.schildi.revenge.model.conversation
 
 import chat.schildi.revenge.model.ForwardBatch
-import shire.res.generated.resources.selection_result
 import androidx.compose.foundation.text.input.insert
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextRange
@@ -894,10 +893,23 @@ class ConversationViewModel(
         val query: String?,
     )
 
+    private val hidden = HiddenEvents(roomId)
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            clientFlow.filterNotNull().collectLatest { client ->
+                while (true) {
+                    hidden.refresh(client)
+                    kotlinx.coroutines.delay(5000)
+                }
+            }
+        }
+    }
+
     val timelineItemsState = combine(
-        rawTimelineItems,
-        searchQuery
-    ) { items, query ->
+        rawTimelineItems, searchQuery, hidden.ids
+    ) { raw, query, excluded ->
+        val items = raw?.filterNot { (it as? MatrixTimelineItem.Event)?.eventId?.value in excluded }
         if (query.isNullOrBlank() || items == null) {
             items
         } else {
@@ -2505,23 +2517,36 @@ class ConversationViewModel(
         UiState.openWindow(Destination.Inbox, false)
     }
 
-    fun redactSelection(context: ActionContext, messages: List<EventTimelineItem>) {
-        val timeline = activeTimeline.value
-        val permissions = roomPermissions.value
-        val (allowed, skipped) = messages.redactionPlan(permissions?.canRedactOther == true) { it.isOwn }
+    internal val deletion = MutableStateFlow<List<EventTimelineItem>>(emptyList())
+    internal data class DeleteResult(val deleted: Int, val hiddenCount: Int, val errors: Int, val undo: Set<String>)
+    internal val deleteResults = kotlinx.coroutines.channels.Channel<DeleteResult>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+
+    internal suspend fun limits() = deleteLimits(baseRoom.value?.fetchFullRoomState()?.getOrNull().orEmpty())
+
+    internal fun deleteMessages(messages: List<EventTimelineItem>, everyone: Boolean, limits: DeleteLimits) {
+        deletion.value = emptyList()
         clearSelection()
+        val timeline = activeTimeline.value
         viewModelScope.launch(Dispatchers.IO) {
-            val deleted = allowed.count { event ->
-                (!event.isOwn || permissions?.canRedactOwn == true) &&
+            val ids = messages.mapNotNull { it.eventId?.value }.toSet()
+            val added = if (everyone) null else clientFlow.value?.let { hidden.change(it, ids, true) }
+            val count = if (added == null) 0 else minOf(ids.size, 2000)
+            val deleted = if (!everyone) 0 else messages.count { event ->
+                val permissions = roomPermissions.value
+                val allowed = if (event.isOwn) permissions?.canRedactOwn != false else permissions?.canRedactOther == true
+                allowed && !limits.unsupported && !limits.expired(event.timestamp) &&
                     timeline?.redactEvent(EventOrTransactionId.from(event.eventId, event.transactionId), reason = null)
                         ?.isSuccess == true
             }
-            context.publishMessage(AppMessage(StringResourceHolder(
-                Res.string.selection_result,
-                deleted.toString().toStringHolder(),
-                skipped.size.toString().toStringHolder(),
-                (allowed.size - deleted).toString().toStringHolder(),
-            )))
+            deleteResults.send(DeleteResult(deleted, count, messages.size - deleted - count, added.orEmpty()))
+        }
+    }
+
+    internal fun undoHide(ids: Set<String>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (clientFlow.value?.let { hidden.change(it, ids, false) } == null) {
+                deleteResults.send(DeleteResult(0, 0, ids.size, emptySet()))
+            }
         }
     }
 
@@ -3085,6 +3110,10 @@ class ConversationViewModel(
                     Action.Event.Redact -> {
                         if (event.content is RedactedContent) {
                             return@run ActionResult.Inapplicable
+                        }
+                        if (event.eventId != null) {
+                            deletion.value = listOf(event)
+                            return@run ActionResult.Success()
                         }
                         eventOrTransactionId?.let {
                             redactWithConfirmation(

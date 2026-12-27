@@ -1,6 +1,5 @@
 package chat.schildi.revenge.compose.destination.inbox
 
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.layout.Arrangement
@@ -11,12 +10,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.unit.dp
 import chat.schildi.revenge.LocalDestinationState
 import shire.res.generated.resources.create_room
-import androidx.compose.material3.Button
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
-import shire.res.generated.resources.inbox_new_activity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -26,7 +23,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.plus
@@ -195,7 +191,6 @@ fun InboxScreen(
                             viewModel.onVisibleRoomsChanged(visibleRooms)
                         }
                 }
-                var pending by remember(listState) { mutableStateOf(false) }
                 if (reverse && !rooms.isNullOrEmpty()) {
                     if (selectorAccounts != null) {
                         AccountSelectorRow(
@@ -209,14 +204,12 @@ fun InboxScreen(
                     var previous by remember(listState) { mutableStateOf(activity) }
                     val atBottom = !listState.canScrollBackward
                     LaunchedEffect(listState, activity, atBottom) {
-                        if (atBottom) pending = false
                         if (activity != previous) {
                             val updated = activity.any { (key, time) ->
                                 time != null && time > (previous[key] ?: 0L)
                             }
                             previous = activity
                             if (updated && atBottom) listState.scrollToItem(0)
-                            else if (updated) pending = true
                         }
                     }
                 }
@@ -372,7 +365,7 @@ fun InboxScreen(
                         val navigator = LocalDestinationState.current
                         val showJump by remember(listState) {
                             derivedStateOf {
-                                listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index?.let { it > 0 } == true
+                                listState.canScrollBackward
                             }
                         }
                         Column(
@@ -386,7 +379,14 @@ fun InboxScreen(
                                 FloatingActionButton(
                                     onClick = { scope.launch { listState.animateScrollToItem(0) } },
                                 ) {
-                                    Icon(Icons.Default.KeyboardArrowDown, stringResource(Res.string.action_jump_to_latest))
+                                    val unread = remember(rooms) { rooms.sumOf { it.summary.info.numUnreadMessages } }
+                                    androidx.compose.material3.BadgedBox(badge = {
+                                        if (unread > 0) androidx.compose.material3.Badge {
+                                            Text(if (unread > 99) "99+" else unread.toString())
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.KeyboardArrowDown, stringResource(Res.string.action_jump_to_latest))
+                                    }
                                 }
                             }
                             FloatingActionButton(
@@ -402,14 +402,7 @@ fun InboxScreen(
                         selectionState = spaceSelectionState,
                     )
                 }
-                if (reverse && pending && !rooms.isNullOrEmpty()) {
-                    val scope = rememberCoroutineScope()
-                    Row(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-                        Button(onClick = { scope.launch { listState.animateScrollToItem(0) } }) {
-                            Text(stringResource(Res.string.inbox_new_activity))
-                        }
-                    }
-                }
+
             }
         }
     }

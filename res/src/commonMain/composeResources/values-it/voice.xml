@@ -21,4 +21,6 @@
     <string name="voice_unheard">Non ascoltato</string>
     <string name="voice_close">Chiudi lettore</string>
     <string name="voice_failed">Riproduzione non riuscita</string>
+    <string name="read_from_here">Leggi da qui</string>
+    <string name="stop_reading">Ferma lettura</string>
 </resources>
