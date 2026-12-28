@@ -17,9 +17,22 @@ private data class PendingMark(
 )
 private val pending = MutableStateFlow<Map<ScopedRoomId, PendingMark>>(emptyMap())
 
+internal inline fun readNormalData(read: () -> Result<String?>): Result<String?> = try {
+    Result.success(read().getOrThrow())
+} catch (e: Exception) {
+    if (e is kotlinx.coroutines.CancellationException) throw e
+    val message = e.message.orEmpty()
+    if (Regex("""\bM_NOT_FOUND\b|(?i)^(?:room )?account data not found\b|(?i)^not found$""").containsMatchIn(message)) {
+        Result.success(null)
+    } else Result.failure(e)
+}
+
+internal fun normalBoundary(timestamp: Long?, eventId: String?, now: Long = System.currentTimeMillis()) =
+    NormalMark(eventId, timestamp ?: now)
+
 internal suspend fun MatrixClient.normalMark(key: ScopedRoomId): Result<NormalMark?> {
     val write = pending.value[key]
-    return getRoomAccountData(key.roomId, TYPE).mapCatching { raw ->
+    return readNormalData { getRoomAccountData(key.roomId, TYPE) }.mapCatching { raw ->
         val data = raw?.let { Json.parseToJsonElement(it).jsonObject }
         val cached = data?.get("ts")?.jsonPrimitive?.longOrNull?.let {
             NormalMark(data["event_id"]?.jsonPrimitive?.contentOrNull, it)
@@ -50,8 +63,14 @@ internal suspend fun MatrixClient.writeMark(key: ScopedRoomId, old: NormalMark?,
     }
 }
 
-internal suspend fun MatrixClient.latestId(key: ScopedRoomId): String? =
-    getJoinedRoom(key.roomId)?.use { it.liveTimeline.getLatestEventId().getOrNull()?.value }
+internal suspend fun MatrixClient.latestId(key: ScopedRoomId): String? = try {
+    getJoinedRoom(key.roomId)?.use { it.liveTimeline.getLatestEventId().getOrThrow()?.value }
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    co.touchlab.kermit.Logger.withTag("NormalMark").w("Latest event unavailable", e)
+    null
+}
 
 internal suspend fun <T, R> List<T>.readInBatches(read: suspend (T) -> R): List<R> =
     coroutineScope {

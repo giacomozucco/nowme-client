@@ -623,8 +623,7 @@ private suspend fun BaseRoom.transition(
             normal -> {
                 val latest = client.roomListService.allRooms.summaries.replayCache.lastOrNull()
                     ?.firstOrNull { it.roomId == roomId } ?: room?.summary
-                    ?: return@withLock Result.failure(IllegalStateException("Room summary unavailable"))
-                NormalMark(client.latestId(key), latest.latestEventTimestamp ?: 0L)
+                normalBoundary(latest?.latestEventTimestamp, client.latestId(key))
             }
             value -> null
             else -> old
