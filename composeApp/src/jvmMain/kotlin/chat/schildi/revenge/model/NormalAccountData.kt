@@ -1,5 +1,7 @@
 package chat.schildi.revenge.model
 
+import io.element.android.libraries.matrix.api.exception.ClientException
+import io.element.android.libraries.matrix.api.exception.ErrorKind
 import chat.schildi.revenge.UiState
 import io.element.android.libraries.matrix.api.MatrixClient
 import kotlinx.coroutines.async
@@ -17,14 +19,20 @@ private data class PendingMark(
 )
 private val pending = MutableStateFlow<Map<ScopedRoomId, PendingMark>>(emptyMap())
 
+private val missingAccountData = Regex(
+    """\bM_NOT_FOUND\b|^(?:room )?account data not found\b|^not found$""",
+    RegexOption.IGNORE_CASE,
+)
+
 internal inline fun readNormalData(read: () -> Result<String?>): Result<String?> = try {
     Result.success(read().getOrThrow())
 } catch (e: Exception) {
     if (e is kotlinx.coroutines.CancellationException) throw e
-    val message = e.message.orEmpty()
-    if (Regex("""\bM_NOT_FOUND\b|(?i)^(?:room )?account data not found\b|(?i)^not found$""").containsMatchIn(message)) {
-        Result.success(null)
-    } else Result.failure(e)
+    val missing = when (e) {
+        is ClientException.MatrixApi -> e.kind == ErrorKind.NotFound
+        else -> missingAccountData.containsMatchIn(e.message.orEmpty())
+    }
+    if (missing) Result.success(null) else Result.failure(e)
 }
 
 internal fun normalBoundary(timestamp: Long?, eventId: String?, now: Long = System.currentTimeMillis()) =

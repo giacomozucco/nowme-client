@@ -473,6 +473,8 @@ class RustMatrixClient(
     override suspend fun getRoomAccountData(roomId: RoomId, eventType: String): Result<String?> = withContext(sessionDispatcher) {
         runCatching {
             innerClient.roomAccountData(roomId.value, eventType)
+        }.mapFailure {
+            if (it is org.matrix.rustcomponents.sdk.ClientException) it.mapClientException() else it
         }
     }
     override suspend fun fetchRoomAccountData(roomId: RoomId, eventType: String): Result<String?> = withContext(sessionDispatcher) {
