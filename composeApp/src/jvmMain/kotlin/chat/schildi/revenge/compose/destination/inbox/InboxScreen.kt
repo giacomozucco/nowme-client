@@ -380,14 +380,7 @@ fun InboxScreen(
                                 FloatingActionButton(
                                     onClick = { scope.launch { listState.animateScrollToItem(0) } },
                                 ) {
-                                    val unread = remember(rooms) { rooms.sumOf { it.summary.info.numUnreadMessages } }
-                                    androidx.compose.material3.BadgedBox(badge = {
-                                        if (unread > 0) androidx.compose.material3.Badge {
-                                            Text(if (unread > 99) "99+" else unread.toString())
-                                        }
-                                    }) {
-                                        Icon(Icons.Default.KeyboardArrowDown, stringResource(Res.string.action_jump_to_latest))
-                                    }
+                                    Icon(Icons.Default.KeyboardArrowDown, stringResource(Res.string.action_jump_to_latest))
                                 }
                             }
                             FloatingActionButton(
