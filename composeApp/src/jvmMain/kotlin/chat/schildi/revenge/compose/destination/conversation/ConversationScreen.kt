@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.conversation
 
+import chat.schildi.revenge.compose.components.TriageFeedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -111,7 +112,6 @@ fun ConversationScreen(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
 ) {
-    chat.schildi.revenge.compose.components.TriageFeedback(true)
     if (!destination.preferDetailsPane && requireSinglePaneLayout(DestinationEnum.ConversationDetailsSplit, ScPrefs.PREFER_CONVERSATION_DETAILS_SPLIT) { conversation ->
             Destination.ConversationDetailsMultiPane(
                 conversation = conversation,
@@ -153,6 +153,7 @@ fun ConversationScreen(
         },
         contentAlignment = Alignment.Center,
     ) {
+        TriageFeedback(true)
         val contentHeight = maxHeight
         val density = LocalDensity.current
 

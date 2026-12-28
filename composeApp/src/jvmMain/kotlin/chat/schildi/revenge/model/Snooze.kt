@@ -24,10 +24,10 @@ private suspend fun MatrixClient.until(id: RoomId, refresh: Boolean = false) =
 private val changes = java.util.concurrent.ConcurrentHashMap<ScopedRoomId, Mutex>()
 private fun lock(key: ScopedRoomId) = changes.computeIfAbsent(key) { Mutex() }
 
-suspend fun MatrixClient.snooze(id: RoomId, until: Long?): Boolean =
+suspend fun MatrixClient.snooze(id: RoomId, until: Long?): Result<Unit> =
     lock(ScopedRoomId(sessionId, id)).withLock { writeSnooze(id, until) }
 
-private suspend fun MatrixClient.writeSnooze(id: RoomId, until: Long?): Boolean {
+private suspend fun MatrixClient.writeSnooze(id: RoomId, until: Long?): Result<Unit> {
     val previous = this.until(id).getOrNull()
     val event = if (until == null) null else getJoinedRoom(id)?.use {
         it.liveTimeline.getLatestEventId().getOrNull()
@@ -41,7 +41,7 @@ private suspend fun MatrixClient.writeSnooze(id: RoomId, until: Long?): Boolean 
         if (until == null) UiState.appStateStore.rememberSnooze(key, null)
         writes.update { it + (key to Pending(until, previous)) }
     }
-    return result.isSuccess
+    return result
 }
 
 private suspend fun handleSnooze(key: ScopedRoomId, deadline: Long) = lock(key).withLock {

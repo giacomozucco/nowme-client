@@ -63,10 +63,14 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.system.exitProcess
 
+internal fun Throwable.actionReason() =
+    (message?.trim()?.takeIf { it.isNotEmpty() } ?: javaClass.simpleName.ifBlank { "Error" })
+        .take(80).replace(Regex("""\s+"""), " ")
+
 val GlobalActionsScope = ScCoroutines.scope(Dispatchers.IO, "GlobalActionScope") +
     CoroutineExceptionHandler { _, error ->
         Logger.withTag("GlobalActions").e("Action failed", error)
-        UiState.reportActionFailure()
+        UiState.reportActionFailure(error)
     }
 
 private const val MESSAGE_ID_KEY_CONFIG = "keyConfig"
@@ -486,9 +490,9 @@ object UiState {
         publishGlobalAppMessage(VerificationRequestAppMessage(request))
     }
 
-    internal fun reportActionFailure() {
+    internal fun reportActionFailure(error: Throwable) {
         publishGlobalAppMessage(GlobalAppMessage(
-            message = Res.string.triage_error.toStringHolder(),
+            message = Res.string.triage_error.toStringHolder(error.actionReason().toStringHolder()),
             uniqueId = "global-action-error",
             isError = true,
         ))

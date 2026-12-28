@@ -8,6 +8,7 @@ import chat.schildi.revenge.GlobalActionsScope
 import chat.schildi.revenge.UiState
 import chat.schildi.revenge.actions.ActionResult
 import chat.schildi.revenge.compose.components.ContextMenuCallbackEntry
+import chat.schildi.revenge.actionReason
 import chat.schildi.revenge.compose.components.feedback
 import chat.schildi.revenge.model.ScopedRoomId
 import chat.schildi.revenge.model.snooze
@@ -26,8 +27,12 @@ fun snoozeEntry(id: ScopedRoomId, active: Boolean): ContextMenuCallbackEntry {
         open = false
         GlobalActionsScope.launch {
             val client = UiState.currentClientFor(id.sessionId)
-            if (client?.snooze(id.roomId, time?.toInstant()?.toEpochMilli()) != true) {
-                feedback.emit(false to false)
+            val result = client?.snooze(id.roomId, time?.toInstant()?.toEpochMilli())
+                ?: Result.failure(IllegalStateException("Client unavailable"))
+            result.onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                co.touchlab.kermit.Logger.withTag("Snooze").e("Snooze failed", error)
+                feedback.emit(false to error.actionReason())
             }
         }
     }

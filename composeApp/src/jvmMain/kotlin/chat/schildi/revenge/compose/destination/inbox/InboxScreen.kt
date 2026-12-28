@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.inbox
 
+import chat.schildi.revenge.compose.components.TriageFeedback
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.layout.Arrangement
@@ -99,7 +100,6 @@ fun InboxScreen(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
 ) {
-    chat.schildi.revenge.compose.components.TriageFeedback(false)
     if (requireSinglePaneLayout(DestinationEnum.InboxConversationSplit, ScPrefs.PREFER_DUAL_PANE_INBOX) { inbox ->
         Destination.InboxConversationMultiPane(
             inbox = inbox,
@@ -235,6 +235,7 @@ fun InboxScreen(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
+                    TriageFeedback(false)
                     if (rooms.isNullOrEmpty()) {
                         Column(contentModifier.fillMaxSize()) {
                             if (selectorAccounts != null) {

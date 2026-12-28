@@ -25,7 +25,8 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
+import androidx.compose.ui.zIndex
+import chat.schildi.revenge.actionReason
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.resources.toStringHolder
 import chat.schildi.revenge.GlobalActionsScope
@@ -46,7 +47,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal val speechFallback = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-internal val feedback = MutableSharedFlow<Pair<Boolean, Boolean>>(extraBufferCapacity = 4)
+internal val feedback = MutableSharedFlow<Pair<Boolean, String?>>(extraBufferCapacity = 4)
 
 private data class MadeNormal(val key: ScopedRoomId, val undo: NormalUndo, val conversation: Boolean)
 private val madeNormal = MutableSharedFlow<MadeNormal>(extraBufferCapacity = 4)
@@ -54,19 +55,18 @@ private val madeNormal = MutableSharedFlow<MadeNormal>(extraBufferCapacity = 4)
 private suspend fun updateImportance(
     key: ScopedRoomId, important: Boolean, conversation: Boolean, undo: NormalUndo? = null,
 ) {
-    val success = try {
+    try {
         UiState.currentClientFor(key.sessionId)?.getRoom(key.roomId)?.use {
             it.setImportant(important, undo) { snapshot ->
                 madeNormal.tryEmit(MadeNormal(key, snapshot, conversation))
             }.getOrThrow()
-        } != null
+        } ?: error("Room unavailable")
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
     } catch (error: Exception) {
         co.touchlab.kermit.Logger.withTag("Triage").e("Importance update failed", error)
-        false
+        feedback.emit(conversation to error.actionReason())
     }
-    if (!success) feedback.emit(conversation to false)
 }
 
 internal fun makeNormal(key: ScopedRoomId) {
@@ -88,7 +88,7 @@ internal fun ScopedRoomSummary.importanceEntry(conversation: Boolean): ContextMe
 }
 
 @Composable
-fun TriageFeedback(conversation: Boolean) {
+fun BoxScope.TriageFeedback(conversation: Boolean) {
     val host = remember { SnackbarHostState() }
     val message = stringResource(Res.string.inbox_made_normal)
     val undo = stringResource(Res.string.inbox_undo)
@@ -106,15 +106,14 @@ fun TriageFeedback(conversation: Boolean) {
         speechFallback.collect { host.showSnackbar(fallback, duration = SnackbarDuration.Short) }
     }
     val ok = stringResource(Res.string.triage_ok)
-    val error = stringResource(Res.string.triage_error)
-    LaunchedEffect(conversation, ok, error) {
-        feedback.collect { (fromEvent, success) ->
-            if (fromEvent == conversation) host.showSnackbar(if (success) ok else error)
+    LaunchedEffect(conversation, ok) {
+        feedback.collect { (fromEvent, reason) ->
+            if (fromEvent == conversation) {
+                host.showSnackbar(if (reason == null) ok else org.jetbrains.compose.resources.getString(Res.string.triage_error, reason))
+            }
         }
     }
-    if (host.currentSnackbarData != null) Popup(Alignment.BottomCenter) {
-        SnackbarHost(host, Modifier.padding(16.dp))
-    }
+    SnackbarHost(host, Modifier.align(Alignment.BottomCenter).zIndex(2f).navigationBarsPadding().padding(16.dp))
 }
 
 private val delegateIcon by lazy {
@@ -150,7 +149,7 @@ private enum class Request(val label: org.jetbrains.compose.resources.StringReso
 
 private fun ask(key: ScopedRoomId, target: String, action: Request, label: String, info: RoomInfo?, event: String?) {
     GlobalActionsScope.launch {
-        val success = runCatching {
+        val failure = runCatching {
             val client = checkNotNull(UiState.currentClientFor(key.sessionId))
             val source = info ?: client.getRoom(key.roomId)?.use { it.info() }
             val name = source?.name ?: key.roomId.value
@@ -176,8 +175,10 @@ private fun ask(key: ScopedRoomId, target: String, action: Request, label: Strin
             checkNotNull(client.getJoinedRoom(RoomId(target))).use {
                 it.sendRaw("m.room.message", payload.toString()).getOrThrow()
             }
-        }.isSuccess
-        feedback.emit((event != null) to success)
+        }.exceptionOrNull()
+        if (failure is kotlinx.coroutines.CancellationException) throw failure
+        if (failure != null) co.touchlab.kermit.Logger.withTag("Triage").e("Request failed", failure)
+        feedback.emit((event != null) to failure?.actionReason())
     }
 }
 
