@@ -327,6 +327,7 @@ data class ConfirmActionAppMessage(
     val confirmText: ComposableStringHolder,
     val cancelText: ComposableStringHolder = StringResourceHolder(Res.string.action_cancel),
     val onDismiss: () -> Unit = {},
+    val bugDescription: androidx.compose.runtime.MutableState<String>? = null,
     val action: () -> Unit,
 ) : AbstractAppMessage {
     override val isError = false
@@ -794,6 +795,7 @@ class KeyboardActionHandler(
     fun publishMessage(
         message: AbstractAppMessage,
     ) {
+        if (message.isError) UiState.lastShownError = message.message
         _messageBoard.update {
             val filtered = if (message.uniqueId == null) {
                 it
@@ -2554,36 +2556,34 @@ class KeyboardActionHandler(
                     throw RuntimeException("Crash requested by user")
                 }
                 Action.Global.ReportBugWithLogs -> {
-                    val description = args.joinToString(" ")
-                    withCriticalActionConfirmation(
-                        context as? InternalActionContext,
-                        prompt = Res.string.action_send_bug_report_prompt.toStringHolder(),
+                    val description = androidx.compose.runtime.mutableStateOf(args.joinToString(" "))
+                    val matrix = chat.schildi.revenge.bugreport.useMatrixReport(
+                        chat.schildi.revenge.nowme.NowMeConfig.BUG_REPORT_URL
+                    )
+                    publishMessage(ConfirmActionAppMessage(
+                        message = if (matrix) {
+                            "Inviare descrizione, ultimo errore, dati del dispositivo e log nella stanza privata non cifrata NowMe bug? L’amministratore del server potrà leggerli.".toStringHolder()
+                        } else Res.string.action_send_bug_report_prompt.toStringHolder(),
                         confirmText = Res.string.action_send.toStringHolder(),
-                        canBypassConfirmation = false,
+                        bugDescription = description,
                     ) {
-                        context.launchActionAsync(
-                            "bugReport",
-                            GlobalActionsScope,
-                            Dispatchers.IO,
-                            "bugReport",
-                            notifyProcessing = true,
-                        ) {
-                            RevengeBugReporter.sendBugReport(
-                                description,
-                                context.implicitArgs,
-                            ) { progress ->
-                                publishMessage(
-                                    AppMessage(
-                                        message = Res.string.toast_bug_report_progress.toStringHolder(
-                                            progress.toString().toStringHolder()
-                                        ),
-                                        uniqueId = "bugReport",
-                                        autoDismissDuration = null,
-                                    )
-                                )
+                        dismissMessage(ConfirmActionAppMessage.MESSAGE_ID)
+                        val text = description.value
+                        context.launchActionAsync("bugReport", GlobalActionsScope, Dispatchers.IO, "bugReport", notifyProcessing = true) {
+                            val result = RevengeBugReporter.sendBugReport(text, context.implicitArgs) { progress ->
+                                publishMessage(AppMessage(
+                                    Res.string.toast_bug_report_progress.toStringHolder(progress.toString().toStringHolder()),
+                                    uniqueId = "bugReport",
+                                    autoDismissDuration = null,
+                                ))
                             }
+                            if (result is ActionResult.Success) {
+                                publishMessage(AppMessage("Segnalazione inviata".toStringHolder(), uniqueId = "bugReportSent"))
+                            }
+                            result
                         }
-                    }
+                    })
+                    ActionResult.Success(notifySuccess = false)
                 }
                 Action.Global.ForgetPushRegistrations -> {
                     context.launchActionAsync(

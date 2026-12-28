@@ -500,6 +500,7 @@ object UiState {
     }
 
     private fun publishGlobalAppMessage(message: AbstractGlobalAppMessage) {
+        if (message.isError) lastShownError = message.message
         _globalMessageBoard.update {
             it + (message.globalId to message)
         }

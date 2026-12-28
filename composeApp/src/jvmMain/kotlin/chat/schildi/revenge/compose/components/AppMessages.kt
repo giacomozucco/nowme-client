@@ -50,6 +50,30 @@ fun AppMessages(
 ) {
     LazyColumn(modifier.fillMaxWidth()) {
         items(messages, key = { it.uniqueId ?: it.timestamp }) { message ->
+            if (message is ConfirmActionAppMessage && message.bugDescription != null) {
+                val handler = LocalKeyboardActionHandler.current
+                val dismiss = { handler.dismissMessage(message.uniqueId) }
+                if (message.dismissedTimestamp == null) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = dismiss,
+                        title = { Text("Segnala bug con log") },
+                        text = {
+                            androidx.compose.foundation.layout.Column {
+                                Text(message.message.render())
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = message.bugDescription.value,
+                                    onValueChange = { message.bugDescription.value = it },
+                                    label = { Text("Descrizione facoltativa") },
+                                    maxLines = 4,
+                                )
+                            }
+                        },
+                        confirmButton = { Button(onClick = message.action) { Text(message.confirmText.render()) } },
+                        dismissButton = { Button(onClick = dismiss) { Text(message.cancelText.render()) } },
+                    )
+                }
+                return@items
+            }
             AnimatedVisibility(
                 visible = message.dismissedTimestamp == null,
                 enter = slideInVertically(tween(Anim.DURATION)) { it } +

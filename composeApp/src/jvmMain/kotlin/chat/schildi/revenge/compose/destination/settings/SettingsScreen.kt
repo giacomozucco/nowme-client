@@ -53,7 +53,6 @@ import chat.schildi.revenge.compose.destination.split.buildMultiPaneDestinationS
 import chat.schildi.revenge.compose.focus.FocusContainer
 import chat.schildi.revenge.compose.focus.rememberFocusId
 import chat.schildi.revenge.config.keybindings.Action
-import chat.schildi.revenge.nowme.NowMeConfig
 import shire.res.generated.resources.report_bug_with_logs
 import chat.schildi.revenge.compose.search.LocalSearchProvider
 import chat.schildi.revenge.compose.search.SearchProvider
@@ -146,10 +145,8 @@ fun SettingsScreen(
                 val destinationState = LocalDestinationState.current
                 if (viewModel.isRootPreferences) {
                     TopNavigationSearchOrTitle(stringResource(viewModel.prefScreen.collectAsState().value.prefScreen.titleRes))
-                    if (NowMeConfig.BUG_REPORT_URL != null) {
-                        TopNavigationIcon(Icons.Default.BugReport, stringResource(Res.string.report_bug_with_logs)) {
-                            handler.handleAction(settingsFocus, Action.Global.ReportBugWithLogs)
-                        }
+                    TopNavigationIcon(Icons.Default.BugReport, stringResource(Res.string.report_bug_with_logs)) {
+                        handler.handleAction(settingsFocus, Action.Global.ReportBugWithLogs)
                     }
                     TopNavigationIcon(
                         Icons.Default.Info,
