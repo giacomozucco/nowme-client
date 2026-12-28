@@ -35,7 +35,7 @@ private val recorder = Executors.newSingleThreadExecutor {
 private class Take {
     @Volatile var send = false
     var seconds by mutableLongStateOf(0L)
-    var bars by mutableIntStateOf(0)
+    var level by mutableFloatStateOf(0f)
 
     suspend fun capture(file: File): Pair<Long, List<Float>>? = file.outputStream().buffered().use { output ->
         val encoder = VoiceEncoder(output)
@@ -63,7 +63,7 @@ private class Take {
                 pcm.get(samples, 0, count)
                 encoder.append(samples, count)
                 seconds = encoder.durationMs / 1000
-                bars = (encoder.peak * 12).toInt()
+                level = encoder.peak
             }
         }
         val duration = encoder.durationMs
@@ -129,11 +129,18 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
                     }
                     true
                 }.focusRequester(focus).focusable()) {
+                    // 28/12 (Giacomo 75537): misure fisse, i tasti non si spostano col volume
                     val seconds = take.seconds
-                    Text("● ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}  " + "▮".repeat(take.bars))
-                    Row {
+                    Row(Modifier.width(320.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("● ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}", Modifier.width(72.dp))
+                        LinearProgressIndicator(progress = { (take.level * 1.5f).coerceIn(0f, 1f) },
+                            modifier = Modifier.weight(1f).height(8.dp))
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(Modifier.width(320.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         TextButton({ active = null }) { Text(stringResource(Res.string.action_cancel)) }
-                        TextButton({ take.send = true }) { Text(stringResource(Res.string.action_send)) }
+                        Spacer(Modifier.weight(1f))
+                        Button({ take.send = true }) { Text(stringResource(Res.string.action_send)) }
                     }
                 }
             }

@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInteropFilter
@@ -128,27 +129,45 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
     }.padding(12.dp))
     active?.let { take ->
         var seconds by remember(take) { mutableStateOf(0L) }
-        var bars by remember(take) { mutableStateOf("") }
+        var level by remember(take) { mutableStateOf(0f) }
         LaunchedEffect(take) {
             while (active === take) {
-                val level = withContext(recorderDispatcher) {
+                val sample = withContext(recorderDispatcher) {
                     runCatching { take.recorder?.maxAmplitude ?: 0 }.getOrDefault(0) / 32768f
                 }
                 if (active !== take || take.start == 0L) break
-                take.samples.add(level)
-                bars = "▮".repeat(1 + (level * 10).toInt())
+                take.samples.add(sample)
+                level = sample
                 seconds = (elapsedRealtime() - take.start) / 1000
                 kotlinx.coroutines.delay(100)
             }
         }
+        // 28/12 (Giacomo 75537): riquadro di misura fissa e livello in uno spazio fisso, cosi i tasti non si muovono
+        // col volume; da bloccato, invio grande nell'angolo in basso a destra (dove era il pollice), annulla piccolo a sinistra
+        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+        LaunchedEffect(locked) {
+            if (locked) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        }
         Popup(alignment = androidx.compose.ui.Alignment.BottomEnd, onDismissRequest = { finish(false) }) {
-            Surface(tonalElevation = 8.dp) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("● ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}  $bars")
-                    if (locked) Row {
+            Surface(tonalElevation = 8.dp, shape = MaterialTheme.shapes.large) {
+                Column(Modifier.width(300.dp).padding(16.dp)) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("● ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}", Modifier.width(72.dp))
+                        LinearProgressIndicator(
+                            progress = { (level * 1.5f).coerceIn(0f, 1f) },
+                            modifier = Modifier.weight(1f).height(8.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    if (locked) Row(Modifier.fillMaxWidth().height(80.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         TextButton({ finish(false) }) { Text(androidx.compose.ui.res.stringResource(android.R.string.cancel)) }
-                        TextButton({ finish(true) }) { Text(stringResource(Res.string.action_send)) }
-                    } else Text(hint)
+                        Spacer(Modifier.weight(1f))
+                        FilledIconButton({ finish(true) }, Modifier.size(80.dp)) {
+                            Icon(Icons.AutoMirrored.Default.Send, stringResource(Res.string.action_send), Modifier.size(40.dp))
+                        }
+                    } else Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
+                        Text(hint)
+                    }
                 }
             }
         }
