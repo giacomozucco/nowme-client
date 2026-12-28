@@ -50,8 +50,7 @@ object NowMeConfig {
      */
 
     /**
-     * Rageshake bug report endpoint. Null disables bug report uploads
-     * (upstream sends them to rageshake.schildi.chat).
+     * Rageshake bug report endpoint. Null sends reports via Matrix
      */
     val BUG_REPORT_URL: String? = chat.schildi.revenge.BuildInfo.BUG_REPORT_URL
 }

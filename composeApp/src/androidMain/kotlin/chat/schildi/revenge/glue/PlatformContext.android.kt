@@ -28,3 +28,4 @@ internal actual val platformVersionName: String
 
 internal actual val platformVersionCode: Long?
     get() = PackageInfoCompat.getLongVersionCode(packageInfo)
+internal actual val platformDeviceModel = "${Build.MANUFACTURER} ${Build.MODEL}"

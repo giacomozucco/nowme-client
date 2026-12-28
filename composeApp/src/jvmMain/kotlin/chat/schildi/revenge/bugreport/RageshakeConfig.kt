@@ -13,7 +13,7 @@ import chat.schildi.revenge.nowme.NowMeConfig
 
 object RageshakeConfig {
     /**
-     * The URL to submit bug reports to. Null disables bug reports (NowMe).
+     * The URL to submit bug reports to. Null selects Matrix.
      */
     val BUG_REPORT_URL: String? = NowMeConfig.BUG_REPORT_URL
 

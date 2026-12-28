@@ -83,6 +83,7 @@ val RevengeAppGraph = createGraphFactory<AppGraph.Factory>().create()
 
 @OptIn(ExperimentalAtomicApi::class)
 object UiState {
+    @Volatile internal var lastShownError: ComposableStringHolder? = null
     private val log = Logger.withTag("UiState")
     private val scope = ScCoroutines.scope(Dispatchers.IO, "UiState")
     private val shutdownScope = CoroutineScope(Dispatchers.Default)

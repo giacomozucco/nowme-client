@@ -21,6 +21,9 @@ import chat.schildi.revenge.glue.RevengeOkHttpClient
 import chat.schildi.revenge.glue.RevengeSessionStore
 import chat.schildi.revenge.glue.platformApplicationId
 import chat.schildi.revenge.glue.platformOsDebugName
+import chat.schildi.revenge.glue.platformDeviceModel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import chat.schildi.revenge.glue.platformVersionCode
 import chat.schildi.revenge.glue.platformVersionName
 import chat.schildi.revenge.preferences.RevengePrefs
@@ -83,15 +86,17 @@ class BugReporter(
 
     private val currentLogDirectory = File(ScAppDirs.getUserLogDir())
 
+    private val reportMutex = Mutex()
+
     suspend fun sendBugReport(
         problemDescription: String,
         reportContext: List<Pair<ActionArgument, String>> = emptyList(),
         withDevicesLogs: Boolean = true,
         ghIssueNumber: Int? = null,
         onProgress: (percentage: Int) -> Unit = {},
-    ): ActionResult {
+    ): ActionResult = reportMutex.withLock {
         val bugReportUrl = RageshakeConfig.BUG_REPORT_URL
-            ?: return ActionResult.Failure("Bug reports are disabled in NowMe")
+
         // enumerate files to delete
         val bugReportFiles: MutableList<File> = ArrayList()
         var response: Response? = null
@@ -99,7 +104,7 @@ class BugReporter(
         // Start at something like 1000 lines to have some 'buffer' in case unexpected lines were added
         var totalLogLines = 1000L
 
-        return try {
+        try {
             var serverError: String? = null
             withContext(Dispatchers.IO) {
                 val bugDescription = buildString {
@@ -126,6 +131,51 @@ class BugReporter(
                 }
                 val preferredSessionId = UiState.matrixClients.value.keys.sortedWith(UiState.sessionIdComparator.first()).firstOrNull()?.value
                     ?: UiState.sessionIdOrder.first().minByOrNull { it.value }?.key
+                if (withDevicesLogs) {
+                    val files = getLogFiles().filterNot { it in gzippedFiles }.sortedByDescending { it.lastModified() }
+                    val filesBySize = files.groupBy {
+                        it.length() < RageshakeConfig.MAX_LOG_CONTENT_SIZE
+                    }.toMutableMap()
+
+                    filesBySize[true].orEmpty().mapNotNullTo(gzippedFiles) { file ->
+                        val logLines = countLogLines(file)
+                        totalLogLines += logLines
+
+                        when {
+                            totalLogLines > RageshakeConfig.MAX_LOG_LINES_SIZE -> {
+                                // Add it to the list of omitted files too
+                                (filesBySize.getOrPut(false) { mutableListOf() } as MutableList<File>).add(file)
+
+                                Timber.e(
+                                    "Could not upload file ${file.name} because it would exceed the max log lines size " +
+                                        "($totalLogLines/${RageshakeConfig.MAX_LOG_LINES_SIZE}"
+                                )
+
+                                totalLogLines -= logLines
+
+                                null
+                            }
+                            else -> compressFile(file)
+                        }
+                    }
+                    filesTooBig = filesBySize[false].orEmpty().map { it.name }
+                }
+
+                bugReportFiles.addAll(gzippedFiles)
+                if (useMatrixReport(bugReportUrl)) {
+                    val session = preferredSessionId?.let { sessionStore.getSession(it) }
+                        ?: error("Nessuna sessione Matrix disponibile")
+                    val lastError = UiState.lastShownError?.renderSuspend()
+                    val text = buildString {
+                        appendLine(bugDescription)
+                        appendLine("NowMe $platformVersionName (versionCode $platformVersionCode)")
+                        appendLine("$platformOsDebugName · $platformDeviceModel")
+                        appendLine(Instant.now())
+                        lastError?.let { appendLine("Ultimo errore: ${redactSecrets(it)}") }
+                    }
+                    MatrixReport(okHttpClient(), session).send(text, gzippedFiles)
+                    return@withContext
+                }
                 // build the multipart request
                 val systemOsName = System.getProperty("os.name")
                 val builder = BugReporterMultipartBody.Builder()
@@ -178,37 +228,6 @@ class BugReporter(
                 val scPrefsString = changedScSettings.joinToString(separator = ",") { "${it.sKey}=${scPreferencesStore.getCachedOrDefaultValue(it)}" }
                 builder.addFormDataPart("sc_preferences", scPrefsString)
 
-                if (withDevicesLogs) {
-                    val files = getLogFiles().sortedByDescending { it.lastModified() }
-                    val filesBySize = files.groupBy {
-                        it.length() < RageshakeConfig.MAX_LOG_CONTENT_SIZE
-                    }.toMutableMap()
-
-                    filesBySize[true].orEmpty().mapNotNullTo(gzippedFiles) { file ->
-                        val logLines = countLogLines(file)
-                        totalLogLines += logLines
-
-                        when {
-                            totalLogLines > RageshakeConfig.MAX_LOG_LINES_SIZE -> {
-                                // Add it to the list of omitted files too
-                                (filesBySize.getOrPut(false) { mutableListOf() } as MutableList<File>).add(file)
-
-                                Timber.e(
-                                    "Could not upload file ${file.name} because it would exceed the max log lines size " +
-                                        "($totalLogLines/${RageshakeConfig.MAX_LOG_LINES_SIZE}"
-                                )
-
-                                totalLogLines -= logLines
-
-                                null
-                            }
-                            file.extension == "gz" -> file
-                            else -> compressFile(file)
-                        }
-                    }
-                    filesTooBig = filesBySize[false].orEmpty().map { it.name }
-                }
-
                 if (filesTooBig.isNotEmpty()) {
                     builder.addFormDataPart("omitted_logs", filesTooBig.toString())
                 }
@@ -236,7 +255,6 @@ class BugReporter(
                         Timber.e(e, "## sendBugReport() : fail to attach file ${file.name}")
                     }
                 }
-                bugReportFiles.addAll(gzippedFiles)
                 if (gzippedFiles.isNotEmpty() && !uploadedSomeLogs) {
                     serverError = "Couldn't upload any logs, please retry."
                     return@withContext
@@ -258,7 +276,7 @@ class BugReporter(
                 }
                 // build the request
                 val request = Request.Builder()
-                    .url(bugReportUrl)
+                    .url(requireNotNull(bugReportUrl))
                     .post(requestBody)
                     .build()
                 var errorMessage: String? = null
@@ -309,8 +327,12 @@ class BugReporter(
             if (serverError == null) {
                 ActionResult.Success()
             } else {
-                ActionResult.Failure(serverError)
+                ActionResult.Failure(redactSecrets(serverError.orEmpty()).take(180))
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ActionResult.Failure(redactSecrets(e.message ?: e.javaClass.simpleName).take(180))
         } finally {
             withContext(Dispatchers.IO) {
                 // delete the generated files when the bug report process has finished

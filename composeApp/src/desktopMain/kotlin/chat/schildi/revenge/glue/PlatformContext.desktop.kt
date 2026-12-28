@@ -12,3 +12,4 @@ internal actual val platformApplicationId: String = "chat.schildi.revenge"
 internal actual val platformVersionName: String = System.getProperty("jpackage.app-version") ?: "0.0.0-dev"
 
 internal actual val platformVersionCode: Long? = null
+internal actual val platformDeviceModel: String = System.getProperty("os.arch", "?")

@@ -5,6 +5,7 @@ import coil3.PlatformContext
 internal expect fun applicationPlatformContext(): PlatformContext
 
 internal expect val platformOsDebugName: String
+internal expect val platformDeviceModel: String
 
 internal expect val platformApplicationId: String
 
