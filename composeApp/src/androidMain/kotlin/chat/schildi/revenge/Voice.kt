@@ -79,12 +79,27 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
         }
     }
     DisposableEffect(model) { onDispose { finish(false) } }
+    // 28/12: un pollice fermo non conta come attivita, quindi su un vocale lungo lo schermo si spegneva,
+    // l'app andava in pausa (ON_PAUSE) e la registrazione veniva buttata. Schermo acceso finche si registra.
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(active != null) {
+        view.keepScreenOn = active != null
+        onDispose { view.keepScreenOn = false }
+    }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { finish(false) }
     val mic = android.Manifest.permission.RECORD_AUDIO
-    val threshold = context.resources.displayMetrics.density * 64
-    Icon(Icons.Default.Mic, hint, Modifier.size(48.dp).pointerInteropFilter { event ->
+    // 28/12 (Giacomo 75543): i vocali lunghi tenuti premuti si annullavano da soli. Il pollice che scivola a sinistra
+    // di poco (64 dp) annullava, e un ACTION_CANCEL di sistema (genitore che intercetta) buttava la registrazione.
+    // Ora: annulla solo uno scorrimento deciso e orizzontale (140 dp), il genitore non puo intercettare, e un
+    // ACTION_CANCEL dopo il primo secondo blocca la registrazione invece di buttarla.
+    val density = context.resources.displayMetrics.density
+    val cancelDistance = density * 140
+    val lockDistance = density * 64
+    val disallow = remember { androidx.compose.ui.input.pointer.RequestDisallowInterceptTouchEvent() }
+    Icon(Icons.Default.Mic, hint, Modifier.size(48.dp).pointerInteropFilter(disallow) { event ->
         if (!locked) when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                disallow(true)
                 if (context.checkSelfPermission(mic) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     permission.launch(mic)
                 } else try {
@@ -119,11 +134,20 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
                 }
             }
             MotionEvent.ACTION_MOVE -> active?.let {
-                if (event.rawX < it.x - threshold) finish(false)
-                else if (event.rawY < it.y - threshold) locked = true
+                val left = it.x - event.rawX
+                val up = it.y - event.rawY
+                if (left > cancelDistance && left > 2 * kotlin.math.abs(up)) {
+                    android.util.Log.i("NowMeVoice", "annullato: scorrimento a sinistra")
+                    finish(false)
+                } else if (up > lockDistance && up > kotlin.math.abs(left)) locked = true
             }
             MotionEvent.ACTION_UP -> finish(true)
-            MotionEvent.ACTION_CANCEL -> finish(false)
+            MotionEvent.ACTION_CANCEL -> active?.let {
+                if (it.start != 0L && elapsedRealtime() - it.start >= 1000) {
+                    android.util.Log.i("NowMeVoice", "ACTION_CANCEL dal sistema: registrazione bloccata, non buttata")
+                    locked = true
+                } else finish(false)
+            }
         }
         true
     }.padding(12.dp))
@@ -148,7 +172,11 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
         LaunchedEffect(locked) {
             if (locked) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
         }
-        Popup(alignment = androidx.compose.ui.Alignment.BottomEnd, onDismissRequest = { finish(false) }) {
+        Popup(
+            alignment = androidx.compose.ui.Alignment.BottomEnd,
+            onDismissRequest = { finish(false) },
+            properties = androidx.compose.ui.window.PopupProperties(dismissOnClickOutside = false),
+        ) {
             Surface(tonalElevation = 8.dp, shape = MaterialTheme.shapes.large) {
                 Column(Modifier.width(300.dp).padding(16.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
