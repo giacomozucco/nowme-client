@@ -136,6 +136,7 @@ fun Modifier.keyFocusable(
     highlight: Boolean = false,
     shape: Shape = RectangleShape,
     onLongPress: (() -> Unit)? = null,
+    onDoubleClick: (() -> Unit)? = null,
     resolveBorderColor: @Composable FocusHighlightType.() -> Color = FocusHighlightType::resolveFocusableBorderColor,
 ): Modifier {
     val keyHandler = LocalKeyboardActionHandler.current
@@ -158,6 +159,7 @@ fun Modifier.keyFocusable(
         .ifNotNull(actionProvider.secondaryAction, addClickListener) { action ->
             combinedClickable(
                 enabled = enableClicks,
+                onDoubleClick = onDoubleClick,
                 onLongClick = onLongPress ?: {
                     keyHandler.executeAction(action, destinationState)
                     Unit

@@ -16,7 +16,7 @@ import org.kodein.emoji.Emoji
 import org.kodein.emoji.list
 import org.matrix.rustcomponents.sdk.RecentEmoji
 
-private val emojiCatalog by lazy {
+internal val emojiCatalog by lazy {
     Emoji.list().map { ComposerEmojiSuggestion(it.details.string, it.details.aliases, it.details.description) }
 }
 

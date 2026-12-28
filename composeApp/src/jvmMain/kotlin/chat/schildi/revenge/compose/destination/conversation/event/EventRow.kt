@@ -4,14 +4,11 @@ import chat.schildi.revenge.model.mediaShape
 import chat.schildi.revenge.recording
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -117,17 +114,18 @@ fun EventRow(
         val selected = viewModel.selectedMessages.collectAsState().value
         val selectable = event.eventId != null && event.content is MessageContent
         val checked = event.eventId?.let { it in selected } == true
-        val handler = LocalKeyboardActionHandler.current
-        val showMenu = checked && selected.size == 1 && openContextMenu != null
         val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         Box(if (desktopSpeech) Modifier.hoverable(hover) else Modifier) {
             Column(
                 modifier
-                    .heightIn(min = if (showMenu) 48.dp else 0.dp)
-                    .padding(start = if (showMenu) 72.dp else if (checked) 24.dp else 0.dp)
+                    .padding(start = if (checked) 24.dp else 0.dp)
                     .keyFocusable(
                         FocusRole.LIST_ITEM,
                         focusId,
+                        onDoubleClick = if (selectable && roomPermissions?.canSendReactions == true) ({
+                            viewModel.toggleReaction(EventOrTransactionId.from(event.eventId, event.transactionId), "👍")
+                            Unit
+                        }) else null,
                         onLongPress = if (selectable) ({ viewModel.toggleSelection(event) }) else null,
                         actionProvider = actionProvider(
                             keyActions = eventRowKeyboardActionProvider(
@@ -212,11 +210,7 @@ fun EventRow(
                     ) {
                         Icon(Icons.Default.CheckCircle, stringResource(Res.string.selection_checked),
                             tint = MaterialTheme.colorScheme.primary)
-                        if (showMenu) {
-                            IconButton(onClick = { handler.openContextMenu(focusId) }) {
-                                Icon(Icons.Default.MoreVert, stringResource(Res.string.selection_more))
-                            }
-                        }
+
                     }
                 }
             }

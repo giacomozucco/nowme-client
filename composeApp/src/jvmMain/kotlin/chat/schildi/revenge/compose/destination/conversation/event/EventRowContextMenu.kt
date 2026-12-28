@@ -90,6 +90,7 @@ fun EventTimelineItem.contextMenu(
     permissions: ConversationPermissions?,
     messageMetadata: MessageMetadata?,
     currentThreadId: ThreadId?,
+    selection: Boolean = false,
 ): ImmutableList<ContextMenuEntry> {
     val messageContent = content as? MessageContent
     val pollContent = content as? PollContent
@@ -102,8 +103,8 @@ fun EventTimelineItem.contextMenu(
     val usesKeyboard = LocalKeyboardActionHandler.current.keyboardPrimaryWithoutSettingOverride.collectAsState().value
     val threadRootId = (threadInfo() as? EventThreadInfo.ThreadResponse)?.threadRootId?.value ?: eventId?.value
     return listOfNotNull(
-        eventId?.let { transcriptionEntry(sessionId, it.value, messageContent?.type) },
-        spoken?.let { item ->
+        eventId?.takeUnless { selection }?.let { transcriptionEntry(sessionId, it.value, messageContent?.type) },
+        spoken?.takeUnless { selection }?.let { item ->
             chat.schildi.revenge.compose.components.ContextMenuCallbackEntry(
                 (if (isReading(item)) Res.string.stop_reading else Res.string.read_aloud).toStringHolder(),
                 action = {
@@ -159,13 +160,13 @@ fun EventTimelineItem.contextMenu(
             rememberVectorPainter(Icons.AutoMirrored.Default.Reply),
             Action.Event.ComposeReply,
             keyboardShortcut = Key.R,
-        ).takeIf { messageContent != null && permissions?.canSendMessages ?: false },
+        ).takeUnless { selection }?.takeIf { messageContent != null && permissions?.canSendMessages ?: false },
         ContextMenuActionEntry(
             Res.string.action_forward.toStringHolder(),
             rememberVectorPainter(Icons.AutoMirrored.Default.Forward),
             Action.Event.ForwardMessage,
             keyboardShortcut = Key.F,
-        ).takeIf { eventId != null && messageContent?.type?.isForwardable() == true },
+        ).takeUnless { selection }?.takeIf { eventId != null && messageContent?.type?.isForwardable() == true },
         ContextMenuActionEntry(
             Res.string.action_thread.toStringHolder(),
             rememberVectorPainter(Icons.Default.Gesture),
@@ -184,7 +185,7 @@ fun EventTimelineItem.contextMenu(
             rememberVectorPainter(Icons.Default.AddReaction),
             Action.Event.ComposeReaction,
             keyboardShortcut = Key.C,
-        ).takeIf { messageContent != null && permissions?.canSendReactions ?: false },
+        ).takeUnless { selection }?.takeIf { messageContent != null && permissions?.canSendReactions ?: false },
         ContextMenuActionEntry(
             Res.string.action_view_reactions.toStringHolder(),
             rememberVectorPainter(Icons.Default.EmojiPeople),
@@ -212,42 +213,14 @@ fun EventTimelineItem.contextMenu(
             Action.Event.CopyContent,
             keyboardShortcut = Key.Y,
         ).takeIf { messageMetadata?.preFormattedContent != null },
-        ContextMenuSubmenuEntry(
-            Res.string.action_mark_as_read.toStringHolder(),
-            rememberVectorPainter(Icons.Default.Visibility),
-            rememberFocusId(),
-            persistentListOf(
-                ContextMenuActionEntry(
-                    Res.string.action_mark_as_read_type_read_receipt_public.toStringHolder(),
-                    rememberVectorPainter(Icons.Default.Public),
-                    Action.Event.MarkEventRead,
-                    keyboardShortcut = Key.R,
-                    dismissParentsOnAutoClose = true,
-                ),
-                ContextMenuActionEntry(
-                    Res.string.action_mark_as_read_type_read_receipt_private.toStringHolder(),
-                    rememberVectorPainter(Icons.Default.PublicOff),
-                    Action.Event.MarkEventReadPrivate,
-                    keyboardShortcut = Key.P,
-                    dismissParentsOnAutoClose = true,
-                ),
-                ContextMenuActionEntry(
-                    Res.string.action_mark_as_read_type_read_marker.toStringHolder(),
-                    rememberVectorPainter(Icons.Default.Checklist),
-                    Action.Event.MarkEventFullyRead,
-                    keyboardShortcut = Key.M,
-                    dismissParentsOnAutoClose = true,
-                ),
-            ),
-            keyboardShortcut = Key.M,
-        ),
+        markReadMenu(),
         ContextMenuActionEntry(
             Res.string.action_redact.toStringHolder(),
             rememberVectorPainter(Icons.Default.Delete),
             Action.Event.Redact,
             critical = true,
             keyboardShortcut = Key.D,
-        ).takeIf { eventId != null || (isOwn && permissions?.canRedactOwn != false) },
+        ).takeUnless { selection }?.takeIf { eventId != null || (isOwn && permissions?.canRedactOwn != false) },
         ContextMenuSubmenuEntry(
             Res.string.action_vote.toStringHolder(),
             rememberVectorPainter(Icons.Default.HowToVote),
@@ -306,3 +279,34 @@ private fun eventDevToolsOptions(
 } else {
     persistentListOf()
 }
+
+@Composable
+internal fun markReadMenu() = ContextMenuSubmenuEntry(
+    Res.string.action_mark_as_read.toStringHolder(),
+    rememberVectorPainter(Icons.Default.Visibility),
+    rememberFocusId(),
+    persistentListOf(
+        ContextMenuActionEntry(
+            Res.string.action_mark_as_read_type_read_receipt_public.toStringHolder(),
+            rememberVectorPainter(Icons.Default.Public),
+            Action.Event.MarkEventRead,
+            keyboardShortcut = Key.R,
+            dismissParentsOnAutoClose = true,
+        ),
+        ContextMenuActionEntry(
+            Res.string.action_mark_as_read_type_read_receipt_private.toStringHolder(),
+            rememberVectorPainter(Icons.Default.PublicOff),
+            Action.Event.MarkEventReadPrivate,
+            keyboardShortcut = Key.P,
+            dismissParentsOnAutoClose = true,
+        ),
+        ContextMenuActionEntry(
+            Res.string.action_mark_as_read_type_read_marker.toStringHolder(),
+            rememberVectorPainter(Icons.Default.Checklist),
+            Action.Event.MarkEventFullyRead,
+            keyboardShortcut = Key.M,
+            dismissParentsOnAutoClose = true,
+        ),
+    ),
+    keyboardShortcut = Key.M,
+)
