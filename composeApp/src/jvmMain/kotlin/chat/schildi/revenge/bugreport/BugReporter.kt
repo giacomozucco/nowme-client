@@ -113,55 +113,48 @@ class BugReporter(
                         append("\n\nhttps://github.com/SchildiChat/schildi-revenge/issues/$it")
                     }
                 }
-                val gzippedFiles = mutableListOf<File>()
+                val gzippedFiles = bugReportFiles
                 var filesTooBig = emptyList<String>()
 
                 if (withDevicesLogs) {
-                    savePlatformLog()
-                        ?.takeIf { it.length() < RageshakeConfig.MAX_LOG_CONTENT_SIZE }
-                        ?.takeIf { countLogLines(it) + totalLogLines < RageshakeConfig.MAX_LOG_LINES_SIZE }
-                        ?.let { logCatFile ->
-                            compressFile(logCatFile).also {
-                                logCatFile.safeDelete()
+                    savePlatformLog()?.let { log ->
+                        try {
+                            if (log.length() < RageshakeConfig.MAX_LOG_CONTENT_SIZE) {
+                                val lines = countLogLines(log)
+                                if (totalLogLines + lines < RageshakeConfig.MAX_LOG_LINES_SIZE) {
+                                    compressFile(log)?.let {
+                                        gzippedFiles.add(it)
+                                        totalLogLines += lines
+                                    }
+                                }
                             }
+                        } finally {
+                            log.safeDelete()
                         }
-                        ?.let { gzippedLogcat ->
-                            gzippedFiles.add(0, gzippedLogcat)
-                        }
+                    }
                 }
                 val preferredSessionId = UiState.matrixClients.value.keys.sortedWith(UiState.sessionIdComparator.first()).firstOrNull()?.value
                     ?: UiState.sessionIdOrder.first().minByOrNull { it.value }?.key
                 if (withDevicesLogs) {
                     val files = getLogFiles().filterNot { it in gzippedFiles }.sortedByDescending { it.lastModified() }
-                    val filesBySize = files.groupBy {
-                        it.length() < RageshakeConfig.MAX_LOG_CONTENT_SIZE
-                    }.toMutableMap()
-
-                    filesBySize[true].orEmpty().mapNotNullTo(gzippedFiles) { file ->
-                        val logLines = countLogLines(file)
-                        totalLogLines += logLines
-
-                        when {
-                            totalLogLines > RageshakeConfig.MAX_LOG_LINES_SIZE -> {
-                                // Add it to the list of omitted files too
-                                (filesBySize.getOrPut(false) { mutableListOf() } as MutableList<File>).add(file)
-
-                                Timber.e(
-                                    "Could not upload file ${file.name} because it would exceed the max log lines size " +
-                                        "($totalLogLines/${RageshakeConfig.MAX_LOG_LINES_SIZE}"
-                                )
-
-                                totalLogLines -= logLines
-
-                                null
-                            }
-                            else -> compressFile(file)
+                    val omitted = mutableListOf<String>()
+                    for (file in files) {
+                        val lines = countLogLines(file)
+                        if (totalLogLines + lines > RageshakeConfig.MAX_LOG_LINES_SIZE) {
+                            omitted.add(file.name)
+                            continue
+                        }
+                        val compressed = compressFile(file)
+                        if (compressed == null) {
+                            omitted.add(file.name)
+                        } else {
+                            totalLogLines += lines
+                            gzippedFiles.add(compressed)
                         }
                     }
-                    filesTooBig = filesBySize[false].orEmpty().map { it.name }
+                    filesTooBig = omitted
                 }
 
-                bugReportFiles.addAll(gzippedFiles)
                 if (useMatrixReport(bugReportUrl)) {
                     val session = preferredSessionId?.let { sessionStore.getSession(it) }
                         ?: error("Nessuna sessione Matrix disponibile")
@@ -386,7 +379,33 @@ class BugReporter(
     }
 
     private fun countLogLines(file: File): Int {
-        return file.reader().useLines { it.count() }
+        val overLimit = RageshakeConfig.MAX_LOG_LINES_SIZE + 1
+        if (file.length() >= RageshakeConfig.MAX_LOG_CONTENT_SIZE) return overLimit
+        return try {
+            file.inputStream().use { input ->
+                val source = if (file.extension == "gz") java.util.zip.GZIPInputStream(input) else input
+                source.buffered().use { stream ->
+                    val buffer = ByteArray(8192)
+                    var size = 0L
+                    var lines = 0
+                    var trailing = false
+                    while (true) {
+                        val n = stream.read(buffer)
+                        if (n < 0) break
+                        size += n
+                        if (size >= RageshakeConfig.MAX_LOG_CONTENT_SIZE) return overLimit
+                        for (i in 0 until n) {
+                            trailing = buffer[i] != 10.toByte()
+                            if (!trailing) lines++
+                        }
+                        if (lines >= overLimit) return overLimit
+                    }
+                    if (trailing) lines + 1 else lines
+                }
+            }
+        } catch (_: java.io.IOException) {
+            overLimit
+        }
     }
 }
 
