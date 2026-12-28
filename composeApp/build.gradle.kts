@@ -188,6 +188,9 @@ val distributionResourcesOsDir = layout.buildDirectory.dir("$distributionResourc
 
 abstract class GenerateBuildInfoTask : DefaultTask() {
     @get:Input
+    abstract val bugReportUrl: Property<String>
+
+    @get:Input
     abstract val debugMode: Property<Boolean>
 
     @get:Input
@@ -215,11 +218,15 @@ abstract class GenerateBuildInfoTask : DefaultTask() {
     fun generate() {
         val outFile = outputFile.get().asFile
         outFile.parentFile.mkdirs()
+        val endpoint = bugReportUrl.get().trim()
+        require(endpoint.none { it.isISOControl() }) { "Invalid nowmeBugReportUrl" }
+        val escapedEndpoint = endpoint.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")
         outFile.writeText(
             """
             |package ${packageName.get()}
             |
             |object BuildInfo {
+            |    val BUG_REPORT_URL: String? = "${escapedEndpoint}".ifBlank { null }
             |    const val DEBUG: Boolean = ${debugMode.get()}
             |    const val BUILD_TYPE: String = "${buildTypeValue.get()}"
             |    const val RUST_PROFILE: String = "${rustProfileValue.get()}"
@@ -349,6 +356,7 @@ val generateBuildInfo = tasks.register<GenerateBuildInfoTask>("generateBuildInfo
     val outDir = File(generatedSrcDir, pkg.replace('.', '/'))
     val outFile = File(outDir, "BuildInfo.kt")
 
+    bugReportUrl.set(providers.gradleProperty("nowmeBugReportUrl").orElse(""))
     debugMode.set(!isReleaseBuild)
     buildTypeValue.set(buildType)
     rustProfileValue.set(rustProfile)
