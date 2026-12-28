@@ -93,3 +93,10 @@ Conflicts, if any, should be limited to the few call sites that refer to `NowMeC
 app-name strings, the applicationId and the desktop package names, plus the `// NowMe` lines of
 the search feature (`FeatureFlags.kt`, `ScPrefs.kt`, `RustMatrixClient.kt`, `RevengeApplication.kt`)
 and the `matrix-rust-sdk` submodule pointer (see above).
+
+### Desktop voice messages
+
+Desktop recording uses Java Sound and [Concentus by Logan Stromberg and contributors](https://github.com/lostromb/concentus),
+a pure Java port of Opus distributed under the [BSD license](third-party-licenses/Concentus.txt).
+The desktop source set uses the upstream [v1.0-java release JAR](https://github.com/lostromb/concentus/releases/tag/v1.0-java)
+in `composeApp/libs` (SHA-256 `67d0550ed097419cfb0ff7337fdf8668196f0c1f9bc3647c8ca908a7f678d3a2`).

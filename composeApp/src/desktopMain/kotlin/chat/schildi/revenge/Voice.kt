@@ -1,9 +1,142 @@
 package chat.schildi.revenge.compose.composer
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import chat.schildi.revenge.model.DraftValue
 import chat.schildi.revenge.model.conversation.ConversationViewModel
+import chat.schildi.revenge.nowme.VoiceEncoder
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.Executors
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioSystem
+import javax.sound.sampled.LineUnavailableException
+import kotlinx.coroutines.*
+import org.jetbrains.compose.resources.stringResource
+import shire.res.generated.resources.*
 
-internal actual val voiceAvailable = false
+internal actual val voiceAvailable = true
+
+private val recorder = Executors.newSingleThreadExecutor {
+    Thread(it, "VoiceRecorder").apply { isDaemon = true }
+}.asCoroutineDispatcher()
+
+private class Take {
+    @Volatile var send = false
+    var seconds by mutableLongStateOf(0L)
+    var bars by mutableIntStateOf(0)
+
+    suspend fun capture(file: File): Pair<Long, List<Float>>? = file.outputStream().buffered().use { output ->
+        val encoder = VoiceEncoder(output)
+        val format = AudioFormat(48000f, 16, 1, true, false)
+        val bytes = ByteArray(1920)
+        val pcm = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        val samples = ShortArray(960)
+        currentCoroutineContext().ensureActive()
+        if (send) return null
+        AudioSystem.getTargetDataLine(format).use { line ->
+            line.open(format)
+            line.start()
+            while (!send) {
+                currentCoroutineContext().ensureActive()
+                check(line.isOpen)
+                // Only read buffered samples so cancellation never waits for microphone input.
+                val size = minOf(bytes.size, line.available()) and -2
+                if (size == 0) {
+                    delay(5)
+                    continue
+                }
+                val count = line.read(bytes, 0, size) / 2
+                check(count > 0)
+                pcm.position(0)
+                pcm.get(samples, 0, count)
+                encoder.append(samples, count)
+                seconds = encoder.durationMs / 1000
+                bars = (encoder.peak * 12).toInt()
+            }
+        }
+        val duration = encoder.durationMs
+        if (duration < 350) return null
+        encoder.finish()
+        duration to encoder.levels()
+    }
+}
+
 @Composable
-internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue) = Unit
+internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue) {
+    val label = stringResource(Res.string.message_placeholder_voice_message)
+    val error = stringResource(Res.string.voice_error)
+    val permission = stringResource(Res.string.voice_permission)
+    var failure by remember(model) { mutableStateOf<String?>(null) }
+    var active by remember(model) { mutableStateOf<Take?>(null) }
+
+    IconButton({ active = Take() }, enabled = active == null) {
+        Icon(Icons.Default.Mic, label)
+    }
+    failure?.let { message ->
+        AlertDialog(onDismissRequest = { failure = null }, text = { Text(message) },
+            confirmButton = {
+                TextButton({ failure = null }) { Text(stringResource(Res.string.action_cancel)) }
+            })
+    }
+    active?.let { take ->
+        // Removing the button (including a room/window change) cancels capture.
+        LaunchedEffect(model, take) {
+            var pending: File? = null
+            try {
+                val result = withContext(recorder) {
+                    val file = File.createTempFile("voice", ".ogg")
+                    pending = file
+                    take.capture(file)
+                }
+                if (active === take && result != null) {
+                    model.sendVoice(checkNotNull(pending), result.first, result.second, draft) { failure = error }
+                    pending = null // sendVoice owns the file until upload completes
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = when (e) {
+                    is SecurityException -> permission
+                    is LineUnavailableException, is IllegalArgumentException -> "$error\n$permission"
+                    else -> error
+                }
+            } finally {
+                pending?.delete()
+                if (active === take) active = null
+            }
+        }
+        Dialog(onDismissRequest = { active = null }) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            Surface(shape = MaterialTheme.shapes.large, tonalElevation = 8.dp) {
+                Column(Modifier.padding(20.dp).onPreviewKeyEvent {
+                    when (it.key) {
+                        Key.Escape -> if (it.type == KeyEventType.KeyDown) active = null
+                        Key.Enter, Key.NumPadEnter -> if (it.type == KeyEventType.KeyDown) take.send = true
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    true
+                }.focusRequester(focus).focusable()) {
+                    val seconds = take.seconds
+                    Text("● ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}  " + "▮".repeat(take.bars))
+                    Row {
+                        TextButton({ active = null }) { Text(stringResource(Res.string.action_cancel)) }
+                        TextButton({ take.send = true }) { Text(stringResource(Res.string.action_send)) }
+                    }
+                }
+            }
+        }
+    }
+}

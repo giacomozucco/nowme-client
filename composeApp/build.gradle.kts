@@ -111,6 +111,7 @@ kotlin {
                 implementation(libs.kdroidfilter.knotify)
                 implementation(libs.clikt)
                 implementation(compose.desktop.currentOs)
+                implementation(files("libs/Concentus-1.0-SNAPSHOT.jar"))
                 implementation(libs.kotlinx.coroutines.swing)
                 implementation(libs.dbus.java.core)
                 implementation(libs.dbus.java.transport.native.unixsocket)
