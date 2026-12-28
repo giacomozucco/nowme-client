@@ -1,9 +1,17 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-        android:height="24dp"
-        android:width="24dp"
-        android:viewportWidth="24"
-        android:viewportHeight="24">
-    <path
-            android:fillColor="#000000"
-            android:pathData="M19.31,5.6C18.09,5.56 16.88,6.5 16.5,8C16,10 16,10 15,11C13,13 10,14 4,15C3,15.16 2.5,15.5 2,16C4,16 6,16 4.5,17.5L3,19H6L8,17C10,18 11.33,18 13.33,17L14,19H17L16,16C16,16 17,12 18,11C19,10 19,11 20,11C21,11 22,10 22,8.5C22,8 22,7 20.5,6C20.15,5.76 19.74,5.62 19.31,5.6M9,6A6,6 0 0,0 3,12C3,12.6 3.13,13.08 3.23,13.6C9.15,12.62 12.29,11.59 13.93,9.94L14.43,9.44C13.44,7.34 11.32,6 9,6Z" />
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NowMe notification icon: icon A (2026-12-26) in white, replaces the inherited turtle -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="68" android:viewportHeight="68">
+    <group android:translateX="-20" android:translateY="-20">
+        <path android:pathData="M24.00,54.00a30.00,30.00 0 1,0 60.00,0a30.00,30.00 0 1,0 -60.00,0Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="6.00" android:fillColor="#00000000"/>
+        <path android:pathData="M52.60,26.40a1.40,1.40 0 1,0 2.80,0a1.40,1.40 0 1,0 -2.80,0Z" android:fillColor="#FFFFFFFF"/>
+        <path android:pathData="M80.20,54.00a1.40,1.40 0 1,0 2.80,0a1.40,1.40 0 1,0 -2.80,0Z" android:fillColor="#FFFFFFFF"/>
+        <path android:pathData="M52.60,81.60a1.40,1.40 0 1,0 2.80,0a1.40,1.40 0 1,0 -2.80,0Z" android:fillColor="#FFFFFFFF"/>
+        <path android:pathData="M25.00,54.00a1.40,1.40 0 1,0 2.80,0a1.40,1.40 0 1,0 -2.80,0Z" android:fillColor="#FFFFFFFF"/>
+        <path android:pathData="M54.00,34.80L68.80,62.80" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.45" android:strokeWidth="3.00" android:strokeLineCap="round"/>
+        <path android:pathData="M54.00,54.00L54.00,34.80" android:strokeColor="#FFFFFFFF" android:strokeWidth="5.00" android:strokeLineCap="round"/>
+        <path android:pathData="M54.00,54.00L68.80,62.80" android:strokeColor="#FFFFFFFF" android:strokeWidth="5.00" android:strokeLineCap="round"/>
+        <path android:pathData="M48.00,54.00a6.00,6.00 0 1,0 12.00,0a6.00,6.00 0 1,0 -12.00,0Z" android:fillColor="#FFFFFFFF"/>
+        <path android:pathData="M49.20,34.80a4.80,4.80 0 1,0 9.60,0a4.80,4.80 0 1,0 -9.60,0Z" android:fillColor="#FFFFFFFF"/>
+        <path android:pathData="M64.00,62.80a4.80,4.80 0 1,0 9.60,0a4.80,4.80 0 1,0 -9.60,0Z" android:fillColor="#FFFFFFFF"/>
+    </group>
 </vector>
