@@ -321,6 +321,15 @@ private fun saveTranscript(key: Key, response: String) {
 }
 
 /** "Aa" in the selection bar: transcribe the selected voice message, or show/hide its transcript. */
+internal enum class TranscriptAction { START, SHOW, TOGGLE }
+
+internal fun transcriptAction(single: Boolean, availableOrPending: Boolean, configured: Boolean) = when {
+    availableOrPending && single -> TranscriptAction.TOGGLE
+    availableOrPending -> TranscriptAction.SHOW
+    configured -> TranscriptAction.START
+    else -> null
+}
+
 @Composable
 internal fun TranscribeButton(session: SessionId, items: List<EventTimelineItem>) {
     val endpoint = voiceServer(session.value)
@@ -339,13 +348,14 @@ internal fun TranscribeButton(session: SessionId, items: List<EventTimelineItem>
         onClick = {
             for ((key, voice) in voices) {
                 val state = transcripts[key]
-                if (items.size == 1 && (state is State.Done || state == State.Loading)) {
-                    transcripts.hidden[key] = transcripts.hidden[key] != true
-                } else {
-                    transcripts.hidden.remove(key)
-                    if (endpoint.isNotEmpty() && (state == null || state == State.Failed)) {
+                when (transcriptAction(items.size == 1, state is State.Done || state == State.Loading, endpoint.isNotEmpty())) {
+                    TranscriptAction.TOGGLE -> transcripts.hidden[key] = transcripts.hidden[key] != true
+                    TranscriptAction.SHOW -> transcripts.hidden.remove(key)
+                    TranscriptAction.START -> {
+                        transcripts.hidden.remove(key)
                         start(key, Request("$endpoint/trascrivi", voice))
                     }
+                    null -> Unit
                 }
             }
         },
