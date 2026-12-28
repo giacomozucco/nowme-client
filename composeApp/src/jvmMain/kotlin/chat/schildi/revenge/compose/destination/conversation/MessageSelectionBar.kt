@@ -36,8 +36,9 @@ internal fun MessageSelectionBar(viewModel: ConversationViewModel, selected: Col
             Icon(Icons.Default.Close, stringResource(Res.string.selection_exit))
         }
         Text(messages.size.toString(), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        messages.singleOrNull()?.reading(viewModel.sessionId)?.let { SpeechButton(it) }
-        messages.singleOrNull()?.let { TranscribeButton(viewModel.sessionId, it) }
+        val queue = messages.mapNotNull { it.reading(viewModel.sessionId) }
+        queue.firstOrNull()?.let { SpeechButton(it, queue) }
+        TranscribeButton(viewModel.sessionId, messages)
         IconButton(onClick = {
             val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
             context.copyToClipboard(messages.joinToString("\n\n") {

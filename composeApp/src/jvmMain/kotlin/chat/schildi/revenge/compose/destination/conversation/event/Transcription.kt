@@ -322,23 +322,31 @@ private fun saveTranscript(key: Key, response: String) {
 
 /** "Aa" in the selection bar: transcribe the selected voice message, or show/hide its transcript. */
 @Composable
-internal fun TranscribeButton(session: SessionId, item: EventTimelineItem) {
-    val event = item.eventId?.value ?: return
-    val voice = (item.content as? MessageContent)?.type as? MessageTypeWithAttachment ?: return
-    if (!voice.mediaShape().transcribable) return
-    val key = Key(session, event)
+internal fun TranscribeButton(session: SessionId, items: List<EventTimelineItem>) {
     val endpoint = voiceServer(session.value)
-    val state = transcripts[key]
-    if (endpoint.isEmpty() && state == null) return
+    val voices = items.mapNotNull { item ->
+        val key = Key(session, item.eventId?.value ?: return@mapNotNull null)
+        val voice = (item.content as? MessageContent)?.type as? MessageTypeWithAttachment
+            ?: return@mapNotNull null
+        if (!voice.mediaShape().transcribable || (endpoint.isEmpty() && transcripts[key] == null))
+            return@mapNotNull null
+        key to voice
+    }
+    if (voices.isEmpty()) return
     val label = stringResource(Res.string.voice_transcribe)
-    TextButton(
+    androidx.compose.material3.IconButton(
         modifier = Modifier.semantics { contentDescription = label },
         onClick = {
-            if (state == null || state == State.Failed) {
-                transcripts.hidden.remove(key)
-                start(key, Request("$endpoint/trascrivi", voice))
-            } else {
-                transcripts.hidden[key] = transcripts.hidden[key] != true
+            for ((key, voice) in voices) {
+                val state = transcripts[key]
+                if (items.size == 1 && (state is State.Done || state == State.Loading)) {
+                    transcripts.hidden[key] = transcripts.hidden[key] != true
+                } else {
+                    transcripts.hidden.remove(key)
+                    if (endpoint.isNotEmpty() && (state == null || state == State.Failed)) {
+                        start(key, Request("$endpoint/trascrivi", voice))
+                    }
+                }
             }
         },
     ) { Text("Aa") }

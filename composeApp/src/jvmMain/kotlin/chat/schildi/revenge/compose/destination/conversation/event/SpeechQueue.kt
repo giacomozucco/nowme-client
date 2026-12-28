@@ -59,10 +59,10 @@ internal fun ConversationViewModel.readFrom(first: Reading): List<Reading> {
 }
 
 @Composable
-internal fun SpeechButton(item: Reading) {
+internal fun SpeechButton(item: Reading, queue: List<Reading> = listOf(item)) {
     val speak = rememberSpeech(item.session)
     val active = isReading(item)
-    IconButton(onClick = { speak(listOf(item)) }) {
+    IconButton(onClick = { speak(queue) }) {
         Icon(if (active) Icons.Default.Stop else Icons.Default.VolumeUp,
             stringResource(if (active) Res.string.stop_reading else Res.string.read_aloud))
     }
