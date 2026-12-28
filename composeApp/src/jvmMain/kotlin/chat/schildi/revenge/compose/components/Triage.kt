@@ -109,7 +109,9 @@ fun BoxScope.TriageFeedback(conversation: Boolean) {
     LaunchedEffect(conversation, ok) {
         feedback.collect { (fromEvent, reason) ->
             if (fromEvent == conversation) {
-                host.showSnackbar(if (reason == null) ok else org.jetbrains.compose.resources.getString(Res.string.triage_error, reason))
+                val message = if (reason == null) ok else org.jetbrains.compose.resources.getString(Res.string.triage_error, reason)
+                if (reason != null) UiState.lastShownError = message.toStringHolder()
+                host.showSnackbar(message)
             }
         }
     }

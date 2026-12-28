@@ -18,7 +18,6 @@ import chat.schildi.revenge.actions.ActionResult
 import chat.schildi.revenge.config.ScAppDirs
 import chat.schildi.revenge.config.keybindings.ActionArgument
 import chat.schildi.revenge.glue.RevengeOkHttpClient
-import chat.schildi.revenge.glue.RevengeSessionStore
 import chat.schildi.revenge.glue.platformApplicationId
 import chat.schildi.revenge.glue.platformOsDebugName
 import chat.schildi.revenge.glue.platformDeviceModel
@@ -74,7 +73,7 @@ val RevengeBugReporter = BugReporter()
  */
 class BugReporter(
     private val okHttpClient: () -> OkHttpClient = { RevengeOkHttpClient  },
-    private val sessionStore: SessionStore = RevengeSessionStore,
+    private val sessionStore: SessionStore? = null,
     private val scPreferencesStore: ScPreferencesStore = RevengePrefs,
 ) {
     companion object {
@@ -156,7 +155,7 @@ class BugReporter(
                 }
 
                 if (useMatrixReport(bugReportUrl)) {
-                    val session = preferredSessionId?.let { sessionStore.getSession(it) }
+                    val session = preferredSessionId?.let { (sessionStore ?: UiState.appGraph.sessionStore).getSession(it) }
                         ?: error("Nessuna sessione Matrix disponibile")
                     val lastError = UiState.lastShownError?.renderSuspend()
                     val text = buildString {
