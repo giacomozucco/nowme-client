@@ -61,6 +61,9 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentHashMap
 import kotlinx.collections.immutable.toPersistentList
+import chat.schildi.revenge.model.conversation.buildScTimelineFilterSettings
+import io.element.android.libraries.matrix.api.room.CurrentUserMembership
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -535,7 +538,37 @@ class InboxViewModel(
         return result.getOrNull()
     }
 
+    // One sequential pass per inbox. Do not chase every reorder from bridge traffic.
+    private val warming = java.util.concurrent.atomic.AtomicBoolean()
+
+    private fun warmInbox() {
+        val state = filteredRooms.value ?: return
+        if (!state.searchTerm.isNullOrBlank() || warming.get()) return
+        val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        val candidates = state.rooms.take(WARM_COUNT).filter {
+            it.summary.info.currentUserMembership == CurrentUserMembership.JOINED &&
+                (it.activityTime ?: 0L) >= cutoff
+        }
+        if (candidates.isEmpty() || !warming.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            for (room in candidates) {
+                kotlinx.coroutines.delay(150)
+                kotlinx.coroutines.yield()
+                val client = combinedSessions.value.firstOrNull { it.client.sessionId == room.sessionId }?.client ?: continue
+                val filters = buildScTimelineFilterSettings { scPreferencesStore.getCachedOrDefaultValue(it) }
+                try {
+                    client.getRecentJoinedRoom(room.summary.roomId, filters)?.close()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    log.w("Inbox timeline warmup failed")
+                }
+            }
+        }
+    }
+
     fun onVisibleRoomsChanged(visibleRooms: List<ScopedRoomSummary>) {
+        if (visibleRooms.isNotEmpty()) warmInbox()
         val roomsBySession = visibleRooms.groupBy { it.sessionId }
         viewModelScope.launch(Dispatchers.IO) {
             combinedSessions.value.forEach { session ->
@@ -926,6 +959,8 @@ class InboxViewModel(
     )
 
     companion object {
+        private const val WARM_COUNT = 5
+
         private fun windowTitle(isSearching: Boolean): ComposableStringHolder =
             if (isSearching) {
                 StringResourceHolder(Res.string.inbox_search)

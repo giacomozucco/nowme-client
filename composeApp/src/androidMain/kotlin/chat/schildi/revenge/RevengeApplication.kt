@@ -25,6 +25,11 @@ class RevengeApplication : Application() {
             private set
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        io.element.android.libraries.matrix.api.RecentRoomMemory.trims.tryEmit(Unit)
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this

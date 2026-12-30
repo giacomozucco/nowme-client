@@ -321,7 +321,7 @@ sealed interface EventJumpTarget {
     }
 }
 
-private fun buildScTimelineFilterSettings(lookup: (ScPref<*>) -> Any?) = ScTimelineFilterSettings(
+internal fun buildScTimelineFilterSettings(lookup: (ScPref<*>) -> Any?) = ScTimelineFilterSettings(
     showHiddenEvents = ScPrefs.VIEW_HIDDEN_EVENTS.safeLookup(lookup),
     showRedactions = ScPrefs.VIEW_REDACTIONS.safeLookup(lookup),
     preferHideThreadedEvents = !ScPrefs.THREAD_REPLIES_IN_MAIN_TIMELINE.safeLookup(lookup),
@@ -387,7 +387,11 @@ class ConversationViewModel(
     override val joinServerNames: List<String>?,
     val preferOpenAtUnread: Boolean?,
     private val scPreferencesStore: ScPreferencesStore = RevengePrefs,
+    openedAtNanos: Long = System.nanoTime(),
 ) : ViewModel(),TitleProvider, SearchProvider, UserIdSuggestionsProvider, ComposerViewModel, RoomPreviewViewModel, EventActionViewModel {
+    private val trace = OpenTrace(openedAtNanos)
+    fun firstVisibleEvent() = trace.mark("visible")
+
     private val log = Logger.withTag("ChatView/$roomId")
 
     private val initialTargetEvent: EventId? =
@@ -414,9 +418,13 @@ class ConversationViewModel(
     private val opening = MutableStateFlow(timelineParams == null || initialTargetEvent != null)
     val resolvingOpening = opening.asStateFlow()
 
+    private val pendingUnread = MutableStateFlow<EventId?>(null)
+    val unreadOutsideBatch = pendingUnread.asStateFlow()
+
     @Volatile private var openingJob: kotlinx.coroutines.Job? = null
 
     fun cancelInitialJump() {
+        pendingUnread.value = null
         openingJob?.cancel()
         opening.value = false
     }
@@ -424,18 +432,11 @@ class ConversationViewModel(
     private suspend fun openingEvent(): EventId? {
         if (timelineParams == null && (preferOpenAtUnread ?: scPreferencesStore.getSetting(ScPrefs.OPEN_AT_UNREAD))) {
             val client = clientFlow.filterNotNull().first()
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val result = client.getRoomAccountData(roomId, "m.fully_read")
-                    .mapCatching {
-                        it?.let {
-                            Json.parseToJsonElement(it).jsonObject["event_id"]?.jsonPrimitive?.contentOrNull
-                                ?.let(::EventId)
-                        }
-                    }
-                if (result.isSuccess) return result.getOrNull()
-                kotlinx.coroutines.delay(3_000)
-            }
+            return client.getRoomAccountData(roomId, "m.fully_read").mapCatching { raw ->
+                raw?.let {
+                    Json.parseToJsonElement(it).jsonObject["event_id"]?.jsonPrimitive?.contentOrNull?.let(::EventId)
+                }
+            }.getOrNull()
         }
         return initialTargetEvent
     }
@@ -449,13 +450,18 @@ class ConversationViewModel(
 
     private val roomInvalidationFlow = MutableStateFlow(0)
 
+    private var lastInvalidation = 0
     private val baseRoom = combine(
         clientFlow,
         timelineFilterSettings,
         roomInvalidationFlow,
-    ) { client, settings, _ ->
+    ) { client, settings, generation ->
         if (client == null) return@combine null
-        client.getJoinedRoom(roomId, settings)?.let {
+        trace.mark("getStart")
+        val room = client.getRecentJoinedRoom(roomId, settings, generation != lastInvalidation, trace::mark)
+        lastInvalidation = generation
+        trace.mark("getEnd")
+        room?.let {
             loadStateHolder.set(LoadCheckPoint.Room, CheckpointLoadState.LOADED)
             return@combine it
         }
@@ -614,8 +620,10 @@ class ConversationViewModel(
         openingJob = currentCoroutineContext().job
         try {
             if (!opening.value) return@transformLatest
-            val id = openingEvent() ?: return@transformLatest
-            val items = live.timelineState.filterNotNull().first().items
+            val id = kotlinx.coroutines.withTimeoutOrNull(1_200L) { openingEvent() } ?: return@transformLatest
+            val items = kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                live.timelineState.filterNotNull().first { it.items.isNotEmpty() }.items
+            }.orEmpty()
             fun containsEvent(candidate: EventId) =
                 items.any { (it as? MatrixTimelineItem.Event)?.eventId == candidate }
             val hideReplies = settings.preferHideThreadedEvents
@@ -629,6 +637,11 @@ class ConversationViewModel(
             if (!opening.value) return@transformLatest
             if (local != null) {
                 _targetEvent.value = EventJumpTarget.Event(local, highlight = initialTargetEvent != null)
+                return@transformLatest
+            }
+
+            if (initialTargetEvent == null) {
+                pendingUnread.value = id
                 return@transformLatest
             }
 
@@ -676,6 +689,7 @@ class ConversationViewModel(
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     override fun onCleared() {
+        trace.finish()
         if (shouldSendTypingIndicators.value) {
             val room = joinedRoom.value
             if (room != null) {
@@ -684,7 +698,7 @@ class ConversationViewModel(
                 }
             }
         }
-        timelineController.value?.close()
+        // flowClosable releases the controller when viewModelScope is cancelled.
         currentUrlPreviewStateProvider.getAndSet(null)?.clear()
     }
 
@@ -692,11 +706,7 @@ class ConversationViewModel(
         it?.timelineState ?: flowOf(null)
     }.onEach { state ->
         loadStateHolder.set(LoadCheckPoint.Timeline, state.asCheckpointLoadedOrPending())
-        if (state != null) {
-            viewModelScope.launch(Dispatchers.IO) {
-                refetchFullyRead(state)
-            }
-        }
+        if (state != null) trace.mark("state")
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     // Thread ID is either decided on room open, or on focused event's thread if not shown in main timeline
@@ -753,6 +763,18 @@ class ConversationViewModel(
     val cachedFullyRead = _cachedFullyRead.asStateFlow()
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            activeTimelineState.collectLatest { state ->
+                if (state != null) refetchFullyRead(state)
+            }
+        }
+        viewModelScope.launch {
+            opening.first { !it }
+            trace.mark("openingEnd")
+        }
+    }
+
+    init {
         viewModelScope.launch(Dispatchers.Default) {
             activeTimelineState.filterNotNull().collectLatest { state ->
                 val redacted = state.items.mapNotNull { item ->
@@ -767,9 +789,6 @@ class ConversationViewModel(
         viewModelScope.launch(Dispatchers.Default) {
             combine(activeTimelineState, targetEvent) { state, _ -> state }.filterNotNull().collectLatest { state ->
                 state.sourceTimelines.firstOrNull { resolveTargetEvent(it, state.items) }
-                if (state.items.isNotEmpty() && cachedFullyRead.value?.awaitingRender == true) {
-                    refetchFullyRead(state)
-                }
             }
         }
     }
@@ -891,7 +910,9 @@ class ConversationViewModel(
     data class TimelineItemsFilteredState(
         val items: ImmutableList<ScTimelineItem>?,
         val query: String?,
-    )
+    ) {
+        val reversed = items?.asReversed()?.toPersistentList()
+    }
 
     private val hidden = HiddenEvents(roomId)
 
@@ -906,9 +927,12 @@ class ConversationViewModel(
         }
     }
 
+    // Only the single combine collector accesses this previous batch.
+    private var converted = java.util.IdentityHashMap<MatrixTimelineItem, ScTimelineItem>()
     val timelineItemsState = combine(
         rawTimelineItems, searchQuery, hidden.ids
     ) { raw, query, excluded ->
+        val next = java.util.IdentityHashMap<MatrixTimelineItem, ScTimelineItem>()
         val items = if (excluded.isEmpty()) raw else raw?.filterNot { (it as? MatrixTimelineItem.Event)?.eventId?.value in excluded }
         if (query.isNullOrBlank() || items == null) {
             items
@@ -946,8 +970,11 @@ class ConversationViewModel(
                 }
             }
         }?.map {
-            it.toScTimelineItem(MessageFormatDefaults.parser, MessageFormatDefaults.parseStyle)
+            val item = converted[it] ?: it.toScTimelineItem(MessageFormatDefaults.parser, MessageFormatDefaults.parseStyle)
+            next[it] = item
+            item
         }?.toPersistentList().let {
+            converted = next
             TimelineItemsFilteredState(it, query)
         }
     }.flowOn(Dispatchers.Default)
@@ -969,7 +996,7 @@ class ConversationViewModel(
     fun isSearchActive() = !searchQuery.value.isNullOrBlank()
 
     fun trackSeenMessage(eventId: EventId, renderedItems: List<ScTimelineItem>) {
-        if (opening.value || isSearchActive()) return
+        if (opening.value || pendingUnread.value != null || isSearchActive()) return
         if (!hasSeenUnreadLine.value && scPreferencesStore.getCachedOrDefaultValue(ScPrefs.ONLY_MARK_READ_WHEN_FULLY_READ)) return
         val currentIndex = renderedItems.indexOfFirst { (it.item as? MatrixTimelineItem.Event)?.eventId == eventId }
         if (currentIndex < 0) return
@@ -2161,7 +2188,7 @@ class ConversationViewModel(
                     action.name,
                     StringResourceHolder(Res.string.command_event_name_fully_read_marker),
                 ) {
-                    refetchFullyRead(awaitingRender = true)?.let {
+                    pendingUnread.value ?: refetchFullyRead(awaitingRender = true)?.let {
                         it.renderedEvent ?: it.readMarker
                     }
                 }
@@ -2597,7 +2624,8 @@ class ConversationViewModel(
         eventId: EventId,
         controller: ScTimelineController? = timelineController.value,
     ): Result<EventFocusResult> {
-        cancelInitialJump()
+        openingJob?.cancel()
+        opening.value = false
         controller ?: run {
             log.e("No timeline controller to execute action")
             return Result.failure(RuntimeException("No TimelineController available"))
@@ -2610,6 +2638,7 @@ class ConversationViewModel(
                 _targetEvent.update {
                     EventJumpTarget.Event(eventId).navigateFrom(it)
                 }
+                pendingUnread.value = null
                 return Result.success(EventFocusResult.FocusedOnLive) // TODO the other variant would be threaded??
             }
         }
@@ -2624,6 +2653,7 @@ class ConversationViewModel(
                 _targetEvent.update {
                     EventJumpTarget.Event(eventId).navigateFrom(it)
                 }
+                pendingUnread.value = null
             }
     }
 
@@ -3659,9 +3689,10 @@ class ConversationViewModel(
             alias: RoomAlias?,
             joinServerNames: List<String>?,
             preferOpenAtUnread: Boolean?,
+            openedAtNanos: Long = System.nanoTime(),
         ) = viewModelFactory {
             initializer {
-                ConversationViewModel(sessionId, roomId, timelineParams, alias, joinServerNames, preferOpenAtUnread)
+                ConversationViewModel(sessionId, roomId, timelineParams, alias, joinServerNames, preferOpenAtUnread, openedAtNanos = openedAtNanos)
             }
         }
 

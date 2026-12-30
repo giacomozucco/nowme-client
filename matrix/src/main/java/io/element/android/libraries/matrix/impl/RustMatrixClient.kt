@@ -443,6 +443,13 @@ class RustMatrixClient(
         roomFactory.getBaseRoom(roomId)
     }
 
+    override suspend fun getRecentJoinedRoom(
+        roomId: RoomId,
+        settings: ScTimelineFilterSettings,
+        invalidate: Boolean,
+        mark: (String) -> Unit,
+    ): JoinedRoom? = roomFactory.recentRoom(roomId, settings, invalidate, mark)
+
     override suspend fun getJoinedRoom(roomId: RoomId, scTimelineFilterSettings: ScTimelineFilterSettings?): JoinedRoom? = withContext(sessionDispatcher) {
         (roomFactory.getJoinedRoomOrPreview(roomId, emptyList(), scTimelineFilterSettings) as? GetRoomResult.Joined)?.joinedRoom
     }

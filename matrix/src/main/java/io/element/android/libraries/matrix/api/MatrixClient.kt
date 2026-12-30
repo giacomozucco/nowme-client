@@ -60,6 +60,10 @@ import org.matrix.rustcomponents.sdk.RecentEmoji
 import org.matrix.rustcomponents.sdk.RoomImagePackStateEvent
 import java.util.Optional
 
+object RecentRoomMemory {
+    val trims = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+}
+
 /**
  * Entry point for everything scoped to a single logged in session: the sub-services, room access, and account level operations.
  *
@@ -67,6 +71,13 @@ import java.util.Optional
  * Suspending members here report failures through a [Result] instead of throwing, and run their work off the main thread.
  */
 interface MatrixClient {
+    suspend fun getRecentJoinedRoom(
+        roomId: RoomId,
+        settings: ScTimelineFilterSettings,
+        invalidate: Boolean = false,
+        mark: (String) -> Unit = {},
+    ): JoinedRoom? = getJoinedRoom(roomId, settings)
+
     /** Identifier of the logged in user; a [SessionId] and a [UserId] are the same value. */
     val sessionId: SessionId
 

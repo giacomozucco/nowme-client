@@ -130,6 +130,7 @@ fun ConversationScreen(
             destination.alias,
             destination.joinServerNames,
             destination.preferOpenAtUnread,
+            destination.openedAtNanos,
         )
     )
 
@@ -157,7 +158,9 @@ fun ConversationScreen(
         val contentHeight = maxHeight
         val density = LocalDensity.current
 
-        val timelineItems = viewModel.timelineItemsState.collectAsState().value?.items
+        val batch = viewModel.timelineItemsState.collectAsState().value
+        val timelineItems = batch?.items
+        val pendingUnread = viewModel.unreadOutsideBatch.collectAsState().value
         val debugLines = if (ScPrefs.SHOW_DEV_INFOS.value()) {
             viewModel.debugLines.collectAsState().value
         } else {
@@ -204,7 +207,12 @@ fun ConversationScreen(
             if (isRoomPreview) {
                 RoomPreviewScreen(roomInfo, roomPreview, viewModel, Modifier.fillMaxSize(), contentModifier)
             } else {
-                SplashScreenContent(contentModifier, viewModel.loadState)
+                var showSplash by remember(destination) { mutableStateOf(false) }
+                LaunchedEffect(destination) {
+                    kotlinx.coroutines.delay(150)
+                    showSplash = true
+                }
+                if (showSplash) SplashScreenContent(contentModifier, viewModel.loadState)
             }
             return@BoxWithConstraints
         }
@@ -290,7 +298,7 @@ fun ConversationScreen(
             initialFirstVisibleItemScrollOffset = initialListOffset.second,
         )
 
-        if (resolvingOpening) {
+        if (resolvingOpening || pendingUnread != null) {
             LaunchedEffect(listState) {
                 snapshotFlow { listState.isScrollInProgress }.first { it }
                 viewModel.cancelInitialJump()
@@ -392,8 +400,8 @@ fun ConversationScreen(
                     viewModel,
                     hasTimeline = true,
                     syncState = viewModel.syncState.collectAsState(null).value,
-                    loading = resolvingOpening || forwardPaginationStatus?.isPaginating == true ||
-                        backwardPaginationStatus?.isPaginating == true,
+                    loading = timelineItems.isEmpty() && (resolvingOpening || forwardPaginationStatus?.isPaginating == true ||
+                        backwardPaginationStatus?.isPaginating == true),
                     compact = this@BoxWithConstraints.maxWidth < Dimens.compactActionBarThreshold,
                 )
 
@@ -404,9 +412,7 @@ fun ConversationScreen(
                     Modifier.fillMaxWidth().weight(1f),
                 ) {
                     // Reverse layout helps with stick-to-bottom while paging backwards or receiving messages
-                    val renderedItems = remember(timelineItems) {
-                        timelineItems.reversed().toPersistentList()
-                    }
+                    val renderedItems = checkNotNull(batch?.reversed)
 
                     var measured by remember(destination) { mutableStateOf(false) }
                     if (!measured) {
@@ -417,8 +423,7 @@ fun ConversationScreen(
                                 }
                             }.first { it }
                             measured = true
-                            val elapsedMs = (System.nanoTime() - destination.openedAtNanos) / 1_000_000
-                            Logger.withTag("ChatOpen").d("first_visible_event_ms=$elapsedMs")
+                            viewModel.firstVisibleEvent()
                         }
                     }
 
@@ -448,7 +453,7 @@ fun ConversationScreen(
                         else -> false
                     }
                     if (ScPrefs.AUTO_MARK_AS_READ_TRIGGER.value() != ScPrefs.AutoMarkAsReadTrigger.NEVER.name &&
-                        shouldTrackLatestRead && !resolvingOpening &&
+                        shouldTrackLatestRead && !resolvingOpening && pendingUnread == null &&
                         allowPaginateAfterInitialLoad
                     ) {
                         LaunchedEffect(listState, renderedItems) {
@@ -568,7 +573,7 @@ fun ConversationScreen(
                             Icons.Outlined.Visibility,
                             stringResource(Res.string.action_jump_to_unread),
                             action = Action.Conversation.JumpToFullyRead,
-                            isVisible = showUnreadFabForInput && showJumpToUnread,
+                            isVisible = pendingUnread != null || (showUnreadFabForInput && showJumpToUnread),
                         )
                         TimelineJumpFab(
                             Icons.Default.KeyboardArrowDown,

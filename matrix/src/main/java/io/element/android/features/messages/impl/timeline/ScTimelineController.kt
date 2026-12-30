@@ -118,7 +118,7 @@ class ScTimelineController(
                 mergeOffset = detachedItems.second.size,
             )
         }
-    }.stateIn(roomCoroutineScope, SharingStarted.WhileSubscribed(), null)
+    }.stateIn(coroutineScope, SharingStarted.WhileSubscribed(), null)
 
     private fun MatrixTimelineItem.toDedupeId() = when (this) {
         is MatrixTimelineItem.Event -> eventId?.let(DedupeId::Event)

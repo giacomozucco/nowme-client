@@ -137,8 +137,7 @@ fun InboxRow(
                                 secondaryAction = openContextMenu,
                                 copyActions = plainTextCopyAction { room.summary.info.name },
                             ) {
-                                viewModel.consumePendingShareIntoDraft(actionContext, room.sessionId, room.summary.roomId)
-                                Destination.Conversation(
+                                val destination = Destination.Conversation(
                                     room.sessionId,
                                     room.summary.roomId,
                                     preferOpenAtUnread = if (!forceOpenAtUnread && room.summary.info.preferOpenAtBottom()) {
@@ -147,6 +146,8 @@ fun InboxRow(
                                         null
                                     }
                                 )
+                                viewModel.consumePendingShareIntoDraft(actionContext, room.sessionId, room.summary.roomId)
+                                destination
                             },
                         )
                         .padding(
