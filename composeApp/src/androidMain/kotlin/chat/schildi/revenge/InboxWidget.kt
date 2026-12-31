@@ -73,19 +73,20 @@ class InboxWidget : AppWidgetProvider() {
                 }.distinctUntilChanged()
                 val privacy = RevengePrefs.settingFlow(ScPrefs.HIDE_NOTIFICATION_TEXT)
                 var loaded = false
-                combine(recent, hiddenAccounts, privacy, refresh) { rooms, hidden, hideText, _ ->
+                val reverseInbox = RevengePrefs.settingFlow(ScPrefs.REVERSE_INBOX)
+                combine(recent, hiddenAccounts, privacy, reverseInbox, refresh) { rooms, hidden, hideText, reverse, _ ->
                     // Preserve the launcher's last snapshot during initial sync.
                     if (hidden == null || (!loaded && rooms.isEmpty())) return@combine null
                     loaded = true
                     rooms.asSequence().filter {
                         it.sessionId.value !in hidden && !it.summary.info.isSpace && !it.summary.info.isLowPriority
-                    }.take(25).toList() to hideText
-                }.filterNotNull().collectLatest { (rooms, hideText) ->
+                    }.take(25).toList().let { Triple(it, hideText, reverse) }
+                }.filterNotNull().collectLatest { (rooms, hideText, reverse) ->
                     val missing = mutableMapOf<String, ScopedRoomSummary>()
                     suspend fun update() {
                         manager.getAppWidgetIds(provider).forEach { id ->
                             try {
-                                render(app, manager, id, rooms, hideText, missing)
+                                render(app, manager, id, rooms, hideText, reverse, missing)
                             } catch (error: RuntimeException) {
                                 if (error is CancellationException) throw error
                                 android.util.Log.w("InboxWidget", "Unable to update widget", error)
@@ -124,6 +125,7 @@ class InboxWidget : AppWidgetProvider() {
             id: Int,
             rooms: List<ScopedRoomSummary>,
             hideText: Boolean,
+            reverse: Boolean,
             missing: MutableMap<String, ScopedRoomSummary>,
         ) {
             val landscape = app.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -131,13 +133,17 @@ class InboxWidget : AppWidgetProvider() {
                 if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,
                 180
             )
-            val views = RemoteViews(app.packageName, R.layout.widget_inbox)
+            val views = RemoteViews(
+                app.packageName,
+                // Same order as the inbox: latest chat at the bottom, list opened there.
+                if (reverse) R.layout.widget_inbox_reverse else R.layout.widget_inbox
+            )
             views.setOnClickPendingIntent(R.id.widget_title, app.open(Destination.Inbox))
             views.setViewVisibility(R.id.widget_empty, if (rooms.isEmpty()) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.widget_rows, if (rooms.isEmpty()) View.GONE else View.VISIBLE)
             if (Build.VERSION.SDK_INT >= 31) {
                 val items = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1)
-                rooms.forEachIndexed { index, room ->
+                (if (reverse) rooms.asReversed() else rooms).forEachIndexed { index, room ->
                     val row = row(app, room, hideText, missing)
                     val fill = Intent().putExtra(MainActivity.EXTRA_DESTINATION, room.destination().serializedToString())
                     row.setOnClickFillInIntent(R.id.widget_chat, fill)
@@ -149,7 +155,8 @@ class InboxWidget : AppWidgetProvider() {
                 views.setRemoteAdapter(R.id.widget_rows, items.build())
             } else {
                 views.removeAllViews(R.id.widget_rows)
-                rooms.take(((height - 44) / 56).coerceAtLeast(1)).forEach { room ->
+                val visible = rooms.take(((height - 44) / 56).coerceAtLeast(1))
+                (if (reverse) visible.asReversed() else visible).forEach { room ->
                     val row = row(app, room, hideText, missing)
                     row.setOnClickPendingIntent(R.id.widget_chat, app.open(room.destination()))
                     views.addView(R.id.widget_rows, row)
