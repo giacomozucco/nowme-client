@@ -504,6 +504,9 @@ class RustMatrixClient(
             innerClient.roomAccountDataEvents(roomId.value).map(::mapRustAccountDataRawEvent)
         }
     }
+    override suspend fun requestIdentityToken(): Pair<String, Long> = withContext(sessionDispatcher) {
+        innerClient.requestOpenidToken().let { it.accessToken to it.expiresInSeconds.toLong() }
+    }
     override suspend fun getUrlPreviewJson(url: String): String = withContext(sessionDispatcher) {
         innerClient.getUrlPreviewJson(url)
     }

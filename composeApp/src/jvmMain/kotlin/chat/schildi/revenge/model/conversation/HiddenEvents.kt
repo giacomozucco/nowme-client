@@ -2,12 +2,25 @@ package chat.schildi.revenge.model.conversation
 
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.SessionId
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
 private const val TYPE = "chat.nowme.hidden_events"
 private val writes = Mutex()
+
+/** What an open chat already knows, which can be newer than the last sync. */
+internal val knownHiddenEvents = kotlinx.coroutines.flow.MutableStateFlow(emptyMap<Pair<SessionId, RoomId>, Set<String>>())
+
+/** Messages deleted "just for me" in [room], from what is already on this device. Null when it cannot be read. */
+internal suspend fun hiddenEventIds(client: MatrixClient, room: RoomId): Set<String>? =
+    client.getRoomAccountData(room, TYPE).mapCatching { raw ->
+        raw?.let {
+            Json.parseToJsonElement(it).jsonObject.getValue("event_ids").jsonArray.map { id -> id.jsonPrimitive.content }.toSet()
+        }.orEmpty()
+    }.getOrNull()
 
 internal class HiddenEvents(private val room: RoomId) {
     val ids = kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>())
@@ -17,6 +30,8 @@ internal class HiddenEvents(private val room: RoomId) {
         Json.parseToJsonElement(it).jsonObject.getValue("event_ids").jsonArray
             .map { id -> id.jsonPrimitive.content }.toSet()
     }.orEmpty()
+
+    private fun share(client: MatrixClient) = knownHiddenEvents.update { it + ((client.sessionId to room) to ids.value) }
 
     suspend fun refresh(client: MatrixClient) = writes.withLock {
         val cached = client.getRoomAccountData(room, TYPE).mapCatching { parse(it) }.getOrNull()
@@ -32,6 +47,7 @@ internal class HiddenEvents(private val room: RoomId) {
             ids.value = cached
             awaitingSync = false
         }
+        share(client)
     }
 
     suspend fun change(client: MatrixClient, events: Set<String>, hide: Boolean): Set<String>? = writes.withLock {
@@ -42,6 +58,7 @@ internal class HiddenEvents(private val room: RoomId) {
         if (client.setRoomAccountData(room, TYPE, content.toString()).isFailure) return@withLock null
         awaitingSync = true
         ids.value = after
+        share(client)
         after - before
     }
 }

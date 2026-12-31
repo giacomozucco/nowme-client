@@ -35,7 +35,8 @@ object AndroidNowMeSearchEnvironment {
         started = true
         NowMeSearchEnvironment.policy = NowMeBackfillPolicy.PHONE
         NowMeSearchEnvironment.isNetworkUnmetered = unmetered
-        NowMeSearchEnvironment.isAppActive = AndroidSyncOrchestrationAppStateProvider.isAppActive
+        // Not isAppActive: the widget and the car also sync briefly in the background, too short to index history.
+        NowMeSearchEnvironment.isAppActive = AndroidSyncOrchestrationAppStateProvider.isInForeground
 
         val connectivityManager = application.getSystemService(ConnectivityManager::class.java)
         connectivityManager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {

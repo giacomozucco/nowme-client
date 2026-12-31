@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.conversation.event
 
+import chat.schildi.revenge.preferences.voiceAuthorization
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,6 +77,8 @@ private fun directory(session: SessionId) =
 private fun root() = File(ScAppDirs.getUserCacheDir(), "transcripts")
 
 internal suspend fun retainTranscripts(ids: List<SessionId>) {
+    chat.schildi.revenge.preferences.retainVoiceAuthorizations(ids)
+    withContext(Dispatchers.IO) { chat.schildi.revenge.model.conversation.UnsentVoices.retain(ids) }
     withContext(Dispatchers.Main) { transcripts.retain(ids); chat.schildi.revenge.Playback.retain(ids) }
     withContext(Dispatchers.IO) {
         val keep = ids.map(::directory)
@@ -197,10 +200,10 @@ private suspend fun transcribe(key: Key, request: Request, owner: Job): State.Do
     return loader.downloadMediaFile(
         source = request.voice.source, mimeType = mime, filename = null, useCache = false,
     ).getOrThrow().use { media ->
-        val token = checkNotNull(UiState.appGraph.sessionStore.getSession(key.session.value)).accessToken
         val boundary = java.util.UUID.randomUUID().toString()
         val connection = uri.toURL().openConnection() as HttpsURLConnection
         val base = request.endpoint.removeSuffix("/trascrivi")
+        val authorization = voiceAuthorization(key.session, base)
         val sender = currentCoroutineContext().job
         val watcher = GlobalActionsScope.launch(Dispatchers.IO) {
             while (sender.isActive) delay(100)
@@ -212,7 +215,7 @@ private suspend fun transcribe(key: Key, request: Request, owner: Job): State.Do
             connection.readTimeout = 120000
             connection.requestMethod = "POST"
             connection.doOutput = true
-            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Authorization", authorization)
             connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
             connection.setChunkedStreamingMode(16384)
             connection.checkServer(key.session.value, base)
@@ -222,6 +225,7 @@ private suspend fun transcribe(key: Key, request: Request, owner: Job): State.Do
                 media.toFile().inputStream().use { it.copyTo(output) }
                 output.write("\r\n--$boundary--\r\n".toByteArray())
             }
+            if (connection.responseCode == 401) chat.schildi.revenge.preferences.forgetVoiceAuthorization(key.session)
             check(connection.responseCode in 200..299)
             val response = connection.inputStream.readResponse()
             parseTranscript(response).also {

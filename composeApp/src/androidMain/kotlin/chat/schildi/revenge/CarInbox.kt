@@ -44,6 +44,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.hint_send_error
+import shire.res.generated.resources.hint_sync_state_error
 import shire.res.generated.resources.notification_hidden_message
 
 /** NowMe: recent chats on the car screen. New messages are still announced through notifications. */
@@ -183,7 +184,7 @@ private class CarInboxScreen(context: CarContext) : Screen(context) {
         scope.launch {
             runCatching { block() }.onFailure {
                 log.e("Failed to $what from the car", it)
-                val error = getString(Res.string.hint_send_error)
+                val error = getString(if (what == "reply") Res.string.hint_send_error else Res.string.hint_sync_state_error)
                 withContext(Dispatchers.Main) {
                     runCatching { CarToast.makeText(carContext, error, CarToast.LENGTH_LONG).show() }
                         .onFailure { Toast.makeText(RevengeApplication.instance, error, Toast.LENGTH_LONG).show() }

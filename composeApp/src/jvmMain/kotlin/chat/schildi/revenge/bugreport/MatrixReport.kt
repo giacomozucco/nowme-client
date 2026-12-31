@@ -66,7 +66,7 @@ internal class MatrixReport(private val http: OkHttpClient, private val session:
         }
         val id = call("client", "v3", "createRoom", method = "POST", body = options.body())
             .getValue("room_id").jsonPrimitive.content
-        check(safeRoom(id)) { "Stanza non privata o cifrata" }
+        check(safeRoom(id)) { "Room is not private, or is encrypted" }
         call(*account, method = "PUT", body = buildJsonObject { put("room_id", id) }.body())
         return id
     }

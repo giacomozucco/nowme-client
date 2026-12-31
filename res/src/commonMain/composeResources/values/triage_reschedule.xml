@@ -1,6 +1,7 @@
 <resources>
     <string name="triage_reschedule">Reschedule</string>
     <string name="triage_delegate">Delegate</string>
+    <string name="triage_pending">%1$s. Sending to the assistant in 5 seconds.</string>
     <string name="triage_ok">Asked Naomi</string>
     <string name="triage_error">Request failed: %1$s</string>
     <string name="report_bug_with_logs">Report bug with logs</string>

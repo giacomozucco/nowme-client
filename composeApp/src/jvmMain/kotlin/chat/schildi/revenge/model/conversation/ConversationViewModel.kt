@@ -1,5 +1,9 @@
 package chat.schildi.revenge.model.conversation
 
+import shire.res.generated.resources.action_send_anyway
+import shire.res.generated.resources.send_unverified_prompt
+import chat.schildi.revenge.util.LocationMetadata
+import chat.schildi.revenge.config.ScAppDirs
 import androidx.compose.foundation.text.input.insert
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextRange
@@ -1234,20 +1238,61 @@ class ConversationViewModel(
         }
     }
 
+    val unsentVoices = UnsentVoices.all.map { all ->
+        all.filter { it.sessionId == sessionId.value && it.roomId == roomId.value }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun keepVoice(file: File, durationMs: Long, levels: List<Float>, draft: DraftValue) {
+        val thread = threadId.value
+        GlobalActionsScope.launch(Dispatchers.IO) {
+            UnsentVoices.keep(sessionId, roomId, thread, file, durationMs, levels, draft.inReplyTo?.eventId)
+        }
+    }
+
+    fun retryVoice(voice: UnsentVoice) {
+        if (!UnsentVoices.start(voice)) return
+        GlobalActionsScope.launch(Dispatchers.IO) {
+            try {
+                // A voice message recorded in a thread goes back to that thread
+                val room = checkNotNull(joinedRoom.value)
+                val info = io.element.android.libraries.matrix.api.media.AudioInfo(voice.durationMs.milliseconds, voice.file.length(), "audio/ogg")
+                val reply = voice.replyTo?.let(::EventId)
+                suspend fun io.element.android.libraries.matrix.api.timeline.Timeline.deliver() =
+                    sendVoiceMessage(voice.file, info, voice.levels, reply).getOrThrow().await().getOrThrow()
+                val thread = voice.threadId
+                if (thread == null) {
+                    room.liveTimeline.deliver()
+                } else {
+                    val settings = buildScTimelineFilterSettings { scPreferencesStore.getCachedOrDefaultValue(it) }
+                    room.createTimeline(CreateTimelineParams.Threaded(io.element.android.libraries.matrix.api.core.ThreadId(thread)), settings)
+                        .getOrThrow().use { it.deliver() }
+                }
+                UnsentVoices.discard(voice)
+            } catch (error: Exception) {
+                log.w("Voice message still not sent", error)
+                UnsentVoices.failed(voice)
+            }
+        }
+    }
+
     fun sendVoice(file: File, durationMs: Long, levels: List<Float>, draft: DraftValue, failed: () -> Unit) {
         val timeline = activeTimeline.value
+        val thread = threadId.value
         GlobalActionsScope.launch(Dispatchers.IO) {
             try {
                 val info = io.element.android.libraries.matrix.api.media.AudioInfo(durationMs.milliseconds, file.length(), "audio/ogg")
                 checkNotNull(timeline).sendVoiceMessage(file, info, levels, draft.inReplyTo?.eventId)
                     .getOrThrow().await().getOrThrow()
-                kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    if (draft.inReplyTo != null && composerState.value === draft) clearComposer()
-                }
             } catch (error: Exception) {
+                log.w("Voice message not sent", error)
+                UnsentVoices.keep(sessionId, roomId, thread, file, durationMs, levels, draft.inReplyTo?.eventId)
                 failed()
-            } finally {
-                file.delete()
+                return@launch
+            }
+            // Sent: nothing after this point may offer it again
+            file.delete()
+            withContext(Dispatchers.Main) {
+                if (draft.inReplyTo != null && composerState.value === draft) clearComposer()
             }
         }
     }
@@ -1413,7 +1458,7 @@ class ConversationViewModel(
                             val attachment = draft.attachment
                                 ?: return@result Result.failure(IllegalStateException("No attachment attached"))
                             val file = when (val source = attachment.source) {
-                                is DraftAttachmentSource.Local -> source.file
+                                is DraftAttachmentSource.Local -> withoutLocation(source.file, attachment)
                                 is DraftAttachmentSource.Remote -> {
                                     val media = source.mediaSource
                                     val fileName = source.filename.orEmpty()
@@ -1508,7 +1553,7 @@ class ConversationViewModel(
                                         inReplyToEventId = draft.inReplyTo?.eventId,
                                     )
                                 }
-                            }.scheduleAttachmentCleanup(attachment)
+                            }.scheduleAttachmentCleanup(attachment, file)
                         }
 
                         DraftType.CUSTOM_EVENT -> {
@@ -1665,16 +1710,30 @@ class ConversationViewModel(
         }
     }
 
+    private suspend fun withoutLocation(file: File, attachment: Attachment): File {
+        val visual = attachment is Attachment.Image || attachment is Attachment.Video ||
+            attachment is Attachment.Generic && file.extension.lowercase() in LocationMetadata.EXTENSIONS
+        if (!visual) return file
+        if (!scPreferencesStore.getSetting(ScPrefs.REMOVE_MEDIA_LOCATION)) return file
+        return withContext(Dispatchers.IO) {
+            val directory = File(File(ScAppDirs.getUserCacheDir(), "without-location"), java.util.UUID.randomUUID().toString())
+            LocationMetadata.copyWithoutLocation(file, directory) ?: file
+        }
+    }
+
     private fun Result<MediaUploadHandler>.scheduleAttachmentCleanup(
         attachment: Attachment,
+        uploaded: File,
     ): Result<MediaUploadHandler> = also { result ->
-        if (attachment.isFileAppOwned) {
-            result.getOrNull()?.let { uploadHandler ->
-                GlobalActionsScope.launch(Dispatchers.IO) {
-                    uploadHandler.await()
-                        .onFailure { log.w("Failed to upload attachment in $roomId", it) }
-                    attachment.fileOrNull?.parentFile?.delete()
-                }
+        // Our copy without location, if one was needed
+        val copy = uploaded.takeIf { it != attachment.fileOrNull }
+        if (copy != null || attachment.isFileAppOwned) {
+            GlobalActionsScope.launch(Dispatchers.IO) {
+                // The upload can be awaited only once
+                val uploadHandler = result.getOrNull()
+                uploadHandler?.await()?.onFailure { log.w("Failed to upload attachment in $roomId", it) }
+                copy?.parentFile?.deleteRecursively()
+                if (uploadHandler != null && attachment.isFileAppOwned) attachment.fileOrNull?.parentFile?.delete()
             }
         }
     }
@@ -3319,19 +3378,36 @@ class ConversationViewModel(
 
                     Action.Event.RetrySend -> {
                         val sendHandle = event.sendHandleProvider() ?: return@run ActionResult.Inapplicable
-                        launchActionAsync(
-                            "sendRetry",
-                            viewModelScope,
-                            Dispatchers.IO,
-                            "sendRetry",
-                            notifyProcessing = true
-                        ) {
-                            // NowMe: a plain retry fails forever when the recipient has an unverified device; retrying means send anyway.
-                            val unsigned = event.localSendState as? LocalEventSendState.Failed.VerifiedUserHasUnsignedDevice
-                            val room = joinedRoom.value
-                            if (unsigned != null && room != null) {
-                                room.ignoreDeviceTrustAndResend(unsigned.devices, sendHandle).toActionResult()
-                            } else {
+                        // NowMe: a plain retry fails forever when a verified recipient has an unverified device.
+                        val unsigned = event.localSendState as? LocalEventSendState.Failed.VerifiedUserHasUnsignedDevice
+                        val room = joinedRoom.value
+                        if (unsigned != null && room != null) {
+                            context.withCriticalActionConfirmation(
+                                prompt = Res.string.send_unverified_prompt.toStringHolder(
+                                    unsigned.devices.entries.joinToString { (user, devices) ->
+                                        "${user.value} (${devices.joinToString { it.value }})"
+                                    }.toStringHolder()
+                                ),
+                                confirmText = Res.string.action_send_anyway.toStringHolder(),
+                            ) {
+                                launchActionAsync(
+                                    "sendRetry",
+                                    viewModelScope,
+                                    Dispatchers.IO,
+                                    "sendRetry",
+                                    notifyProcessing = true
+                                ) {
+                                    room.ignoreDeviceTrustAndResend(unsigned.devices, sendHandle).toActionResult()
+                                }
+                            }
+                        } else {
+                            launchActionAsync(
+                                "sendRetry",
+                                viewModelScope,
+                                Dispatchers.IO,
+                                "sendRetry",
+                                notifyProcessing = true
+                            ) {
                                 sendHandle.retry().toActionResult()
                             }
                         }

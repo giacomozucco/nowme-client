@@ -110,6 +110,8 @@ import shire.res.generated.resources.pref_notification_action_secondary_title
 import shire.res.generated.resources.pref_notification_only_alert_once_summary
 import shire.res.generated.resources.pref_notification_only_alert_once_title
 import shire.res.generated.resources.pref_hide_notification_text
+import shire.res.generated.resources.pref_remove_media_location
+import shire.res.generated.resources.pref_remove_media_location_summary
 import shire.res.generated.resources.pref_prefer_dual_pane_inbox_summary
 import shire.res.generated.resources.pref_prefer_dual_pane_inbox_title
 import shire.res.generated.resources.pref_preferred_message_format_summary
@@ -612,6 +614,8 @@ object ScPrefs {
 
     // Composer
     val AUTO_HIDE_COMPOSER = ScBoolPref("AUTO_HIDE_COMPOSER", false, Res.string.pref_auto_hide_composer_title, Res.string.pref_auto_hide_composer_summary, dependencies = MINIMAL_MODE.asDependencies(), supportedOnPlatform = scPrefPlatformSupport.desktopOnly)
+    // NowMe
+    val REMOVE_MEDIA_LOCATION = ScBoolPref("REMOVE_MEDIA_LOCATION", true, Res.string.pref_remove_media_location, Res.string.pref_remove_media_location_summary)
     val SEND_TYPING_NOTICE = ScBoolPref("SEND_TYPING_NOTICE", true, Res.string.pref_send_typing_notice_title, Res.string.pref_send_typing_notice_summary)
     val DISABLE_SEND_TYPING_NOTICE_IN_PUBLIC_ROOMS = ScBoolPref("DISABLE_SEND_TYPING_NOTICE_IN_PUBLIC_ROOMS", false, Res.string.pref_disable_typing_notice_in_public_rooms_title, Res.string.pref_disable_typing_notice_in_public_rooms_summary, dependencies = SEND_TYPING_NOTICE.asDependencies())
 
@@ -731,6 +735,7 @@ object ScPrefs {
                 VIEW_MEMBERSHIP_EVENTS_IN_PUBLIC_ROOMS,
             )),
             ScPrefCategory("COMPOSER", Res.string.pref_category_composer, null, listOf(
+                REMOVE_MEDIA_LOCATION,
                 PREFERRED_MESSAGE_FORMAT,
                 FORMATTED_COMPOSER_PREVIEW,
                 COMPOSER_MAX_LINES,

@@ -103,7 +103,7 @@ fun FileMessage(
         contentTextLayoutResult = captionLayoutResult.value,
         verticalArrangement = Arrangement.spacedBy(Dimens.Conversation.captionPadding),
         nonTextWidth = if (messageMetadata?.preFormattedContent == null) Dimens.Conversation.fileIconSize + Dimens.horizontalItemPadding else 0.dp,
-        allowTimestampOverlay = messageMetadata?.preFormattedContent?.allowTimestampOverlay() != false,
+        allowTimestampOverlay = messageMetadata?.preFormattedContent == null,
     ) {
         inReplyTo?.let {
             ReplyContent(it, threadInfo)
@@ -127,6 +127,15 @@ fun ColumnScope.FileMessageContent(
     filename: String?,
     onCaptionTextLayout: (TextLayoutResult?) -> Unit = {},
 ) {
+    // NowMe: text first, then the attachment
+    if (messageMetadata?.preFormattedContent != null) {
+        TextLikeMessageContent(
+            messageMetadata.preFormattedContent,
+            interactionState ?: rememberMatrixFormatInteractionState(messageMetadata.preFormattedContent),
+            allowBigEmojiOnly = false,
+            modifier = Modifier.padding(bottom = Dimens.Conversation.captionPadding),
+        )
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Dimens.horizontalArrangement) {
         Icon(
             type.icon,
@@ -142,15 +151,6 @@ fun ColumnScope.FileMessageContent(
             rememberMatrixFormatInteractionState(textContent),
             allowBigEmojiOnly = false,
             onTextLayout = if (messageMetadata?.preFormattedContent == null) onCaptionTextLayout else {{}},
-        )
-    }
-    if (messageMetadata?.preFormattedContent != null) {
-        TextLikeMessageContent(
-            messageMetadata.preFormattedContent,
-            interactionState ?: rememberMatrixFormatInteractionState(messageMetadata.preFormattedContent),
-            allowBigEmojiOnly = false,
-            modifier = Modifier.padding(top = Dimens.Conversation.captionPadding),
-            onTextLayout = onCaptionTextLayout,
         )
     }
 }

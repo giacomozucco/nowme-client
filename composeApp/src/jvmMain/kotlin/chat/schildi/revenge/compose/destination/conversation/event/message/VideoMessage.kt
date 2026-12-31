@@ -12,8 +12,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextLayoutResult
@@ -75,15 +73,12 @@ fun VideoMessage(
     interactionState: MatrixFormatInteractionState?,
     modifier: Modifier = Modifier,
 ) {
-    val captionLayoutResult = remember { mutableStateOf<TextLayoutResult?>(null) }
     MessageBubble(
         isOwn = isOwn,
         timestamp = timestamp,
         modifier = modifier,
         padding = PaddingValues(Dimens.Conversation.imageBubbleInnerPadding),
-        contentTextLayoutResult = captionLayoutResult.value,
         isMediaOverlay = true,
-        allowTimestampOverlay = messageMetadata?.preFormattedContent?.allowTimestampOverlay() != false,
     ) {
         inReplyTo?.let {
             ReplyContent(
@@ -92,11 +87,12 @@ fun VideoMessage(
                 Modifier.padding(Dimens.Conversation.messageBubbleInnerPadding),
             )
         }
-        val topRadius = if (inReplyTo == null) Dimens.Conversation.messageBubbleCornerRadius else 0.dp
-        val bottomRadius = if (messageMetadata?.preFormattedContent == null)
+        // NowMe: the caption goes above the media, so only the bottom corners always match the bubble
+        val topRadius = if (inReplyTo == null && messageMetadata?.preFormattedContent == null)
             Dimens.Conversation.messageBubbleCornerRadius
         else
             0.dp
+        val bottomRadius = Dimens.Conversation.messageBubbleCornerRadius
         val shape = RoundedCornerShape(
             topStart = topRadius,
             topEnd = topRadius,
@@ -120,7 +116,6 @@ fun VideoMessage(
             caption = messageMetadata?.preFormattedContent,
             interactionState = interactionState,
             shape = shape,
-            onCaptionTextLayout = { captionLayoutResult.value = it }
         )
     }
 }

@@ -1,5 +1,6 @@
 package chat.schildi.revenge.util.filepicker
 
+import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
@@ -35,6 +36,10 @@ actual object FilePicker {
     }
 
     internal suspend fun copyUriToCache(uri: Uri): Result<FilePickerResult> = withContext(Dispatchers.IO) {
+        // Other apps can send any URI: file:// would be read with our own permissions, private files included.
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
+            return@withContext Result.failure(IllegalArgumentException("Only content URIs can be imported"))
+        }
         val application = RevengeApplication.instance
         val resolver = application.contentResolver
         val displayName = resolver.query(

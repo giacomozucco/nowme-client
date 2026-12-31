@@ -1,0 +1,9 @@
+<resources>
+    <string name="search_messages">Messages</string>
+    <string name="search_all_chats">Show all %1$d chats</string>
+    <string name="search_no_chats">No chats with this name</string>
+    <string name="search_no_messages">No messages found on this device. NowMe keeps about %1$d months here.</string>
+    <string name="search_coverage">Searched the messages on this device, about %1$d months.</string>
+    <string name="search_failed">Some messages could not be searched. Try again later.</string>
+    <string name="search_you">You</string>
+</resources>

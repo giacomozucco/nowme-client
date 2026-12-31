@@ -11,11 +11,14 @@ import android.graphics.*
 import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
+import android.text.format.DateUtils
 import android.util.LruCache
 import android.view.View
 import android.widget.RemoteViews
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.compose.R
+import chat.schildi.revenge.glue.AndroidSyncOrchestrationAppStateProvider
+import chat.schildi.revenge.compose.destination.inbox.isInvite
 import chat.schildi.revenge.model.RevengeRoomListDataSource
 import chat.schildi.revenge.model.ScopedRoomSummary
 import chat.schildi.revenge.notification.AndroidNotifier
@@ -54,6 +57,11 @@ class InboxWidget : AppWidgetProvider() {
         private val retryAfter = LruCache<String, Long>(64)
         private val downloads = kotlinx.coroutines.sync.Semaphore(4)
 
+        fun isInstalled(context: Context) = runCatching {
+            AppWidgetManager.getInstance(context)
+                ?.getAppWidgetIds(ComponentName(context, InboxWidget::class.java))?.isNotEmpty() == true
+        }.getOrDefault(false)
+
         fun start(context: Context) {
             val app = context.applicationContext
             val manager = AppWidgetManager.getInstance(app) ?: return
@@ -66,7 +74,11 @@ class InboxWidget : AppWidgetProvider() {
             observer = CoroutineScope(Dispatchers.Default).launch {
                 val recent = RevengeRoomListDataSource.allRooms.conflate().transform {
                     emit(it)
-                    if (it.isNotEmpty()) delay(30_000)
+                    if (it.isNotEmpty()) {
+                        // Nobody sees the widget while the app is open: update it rarely, then as soon as the app is closed.
+                        val foreground = AndroidSyncOrchestrationAppStateProvider.isInForeground
+                        if (foreground.value) withTimeoutOrNull(30_000) { foreground.first { open -> !open } } else delay(2_000)
+                    }
                 }
                 val hiddenAccounts = UiState.appStateStore.config.map { config ->
                     config?.let { it.lastInboxState?.hiddenAccounts.orEmpty() }
@@ -75,9 +87,9 @@ class InboxWidget : AppWidgetProvider() {
                 var loaded = false
                 val reverseInbox = RevengePrefs.settingFlow(ScPrefs.REVERSE_INBOX)
                 combine(recent, hiddenAccounts, privacy, reverseInbox, refresh) { rooms, hidden, hideText, reverse, _ ->
-                    // Preserve the launcher's last snapshot during initial sync.
-                    if (hidden == null || (!loaded && rooms.isEmpty())) return@combine null
-                    loaded = true
+                    // Preserve the launcher's last snapshot during initial sync, unless it may show text that must now be hidden.
+                    if (hidden == null || (!loaded && rooms.isEmpty() && !hideText)) return@combine null
+                    loaded = loaded || rooms.isNotEmpty()
                     rooms.asSequence().filter {
                         it.sessionId.value !in hidden && !it.summary.info.isSpace && !it.summary.info.isLowPriority
                     }.take(25).toList().let { Triple(it, hideText, reverse) }
@@ -99,7 +111,7 @@ class InboxWidget : AppWidgetProvider() {
                             missing.forEach { (key, room) ->
                                 launch {
                                     downloads.withPermit {
-                                        val url = room.summary.info.avatarUrl ?: return@withPermit
+                                        val url = room.avatarUrl() ?: return@withPermit
                                         val bitmap = runCatching {
                                             AndroidNotifier.loadMediaBitmap(room.sessionId, MediaSource(url), SIZE)
                                         }.getOrNull()
@@ -165,7 +177,10 @@ class InboxWidget : AppWidgetProvider() {
             manager.updateAppWidget(id, views)
         }
 
-        private fun ScopedRoomSummary.destination() = Destination.Conversation(sessionId, summary.roomId)
+        private fun ScopedRoomSummary.avatarUrl() = summary.info.avatarUrl
+        ?: summary.info.heroes.singleOrNull()?.avatarUrl?.takeIf { !summary.isInvite() }
+
+    private fun ScopedRoomSummary.destination() = Destination.Conversation(sessionId, summary.roomId)
 
         private suspend fun row(
             app: Context,
@@ -176,7 +191,7 @@ class InboxWidget : AppWidgetProvider() {
             val info = room.summary.info
             val name = (info.privateRoomName ?: info.name ?: room.summary.roomId.value).take(120).ifBlank { "?" }
             val count = maxOf(info.unreadCount, info.numUnreadMessages, info.notificationCount)
-            val avatar = info.avatarUrl?.let { url ->
+            val avatar = room.avatarUrl()?.let { url ->
                 val key = "${room.sessionId.value}|$url"
                 avatars.get(key).also {
                     if (it == null && android.os.SystemClock.elapsedRealtime() >= (retryAfter.get(key) ?: 0L)) {
@@ -187,9 +202,13 @@ class InboxWidget : AppWidgetProvider() {
             return RemoteViews(app.packageName, R.layout.widget_chat).apply {
                 setImageViewBitmap(R.id.widget_avatar, avatar)
                 setTextViewText(R.id.widget_name, name)
-                setTextViewText(R.id.widget_status, room.activityTime?.let { DateFormat.getTimeFormat(app).format(Date(it)) })
+                setTextViewText(R.id.widget_status, room.activityTime?.let {
+                    // Only the time would make an old message look like today's
+                    val format = if (DateUtils.isToday(it)) DateFormat.getTimeFormat(app) else DateFormat.getDateFormat(app)
+                    format.format(Date(it))
+                })
                 setViewVisibility(R.id.widget_badge, if (count > 0 || info.isMarkedUnread) View.VISIBLE else View.GONE)
-                setTextViewText(R.id.widget_badge, if (count > 0) count.toString() else "")
+                setTextViewText(R.id.widget_badge, if (count > 99) "99+" else if (count > 0) count.toString() else "")
                 setViewVisibility(R.id.widget_preview, if (hideText) View.GONE else View.VISIBLE)
                 setTextViewText(R.id.widget_preview, if (hideText) "" else preview(app, room).take(160))
             }

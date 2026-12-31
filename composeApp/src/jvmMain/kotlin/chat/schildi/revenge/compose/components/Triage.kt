@@ -39,6 +39,7 @@ import chat.schildi.revenge.preferences.value
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.room.RoomInfo
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.stringResource
@@ -115,7 +116,18 @@ fun BoxScope.TriageFeedback(conversation: Boolean) {
             }
         }
     }
-    SnackbarHost(host, Modifier.align(Alignment.BottomCenter).zIndex(2f).navigationBarsPadding().padding(16.dp))
+    Column(Modifier.align(Alignment.BottomCenter).zIndex(2f).navigationBarsPadding().padding(16.dp)) {
+        // One line for each swipe, also after opening a chat, so every request can be undone until it leaves
+        pendingRequests.collectAsState().value.forEach { pending ->
+            key(pending) {
+                Snackbar(
+                    Modifier.padding(bottom = 8.dp),
+                    action = { TextButton({ pending.undone.complete(Unit) }) { Text(undo, color = SnackbarDefaults.actionColor) } },
+                ) { Text(stringResource(Res.string.triage_pending, pending.label)) }
+            }
+        }
+        SnackbarHost(host)
+    }
 }
 
 private val delegateIcon by lazy {
@@ -147,6 +159,26 @@ private val delegateIcon by lazy {
 private enum class Request(val label: org.jetbrains.compose.resources.StringResource, val icon: ImageVector, val wireName: String) {
     Schedule(Res.string.triage_reschedule, Icons.Default.Schedule, "rischedula"),
     Delegate(Res.string.triage_delegate, delegateIcon, "delega")
+}
+
+private class PendingRequest(val room: ScopedRoomId, val action: Request, val label: String) {
+    val undone = kotlinx.coroutines.CompletableDeferred<Unit>()
+}
+private val pendingRequests = kotlinx.coroutines.flow.MutableStateFlow<List<PendingRequest>>(emptyList())
+private const val UNDO_MILLIS = 5_000L
+
+/** A swipe is easy to make by mistake and sends recent messages to the assistant: leave time to undo it. */
+private fun askUnlessUndone(key: ScopedRoomId, target: String, action: Request, label: String, info: RoomInfo) {
+    // Another swipe on the same chat replaces the first one
+    pendingRequests.value.filter { it.room == key }.forEach { it.undone.complete(Unit) }
+    val name = info.name?.take(40)
+    val request = PendingRequest(key, action, if (name == null) label else "$label: $name")
+    pendingRequests.update { it + request }
+    GlobalActionsScope.launch {
+        val undone = kotlinx.coroutines.withTimeoutOrNull(UNDO_MILLIS) { request.undone.await() } != null
+        pendingRequests.update { it - request }
+        if (!undone) ask(key, target, action, label, info, null)
+    }
 }
 
 private fun ask(key: ScopedRoomId, target: String, action: Request, label: String, info: RoomInfo?, event: String?) {
@@ -211,7 +243,7 @@ fun TriageSwipe(id: ScopedRoomId, info: RoomInfo, enabled: Boolean, content: @Co
             onDragEnd = {
                 if (abs(x) >= size.width * .4f) {
                     val action = if (x > 0) Request.Schedule else Request.Delegate
-                    ask(id, target, action, if (x > 0) schedule else delegate, latest, null)
+                    askUnlessUndone(id, target, action, if (x > 0) schedule else delegate, latest)
                 }
                 x = 0f
             }

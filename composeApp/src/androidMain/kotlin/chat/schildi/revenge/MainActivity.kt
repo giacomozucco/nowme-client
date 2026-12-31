@@ -204,6 +204,9 @@ class MainActivity : ComponentActivity() {
     private fun handleViewIntent(intent: Intent) {
         if (intent.action != Intent.ACTION_VIEW) return
         val link = intent.dataString ?: return
+        // Any app can start this activity: accept only the links declared in the manifest, never file paths.
+        val scheme = intent.data?.scheme?.lowercase()
+        if (scheme != "matrix" && !(scheme == "https" && intent.data?.host == "matrix.to")) return
 
         // Prevent from consuming twice
         intent.action = null

@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -32,17 +33,25 @@ import java.io.PrintWriter
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.StandardProtocolFamily
+import java.net.UnixDomainSocketAddress
+import java.nio.channels.Channels
 import java.nio.channels.FileChannel
 import java.nio.channels.OverlappingFileLockException
+import java.nio.channels.ServerSocketChannel
+import java.nio.channels.SocketChannel
+import java.nio.file.Files
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.Base64
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * Simple cross-platform single-instance guard with localhost TCP IPC.
- * Primary instance holds a file lock and runs a small server accepting commands.
+ * Simple cross-platform single-instance guard.
+ * Primary instance holds a file lock and accepts a few commands on a Unix socket private to the user.
+ * The localhost TCP server only receives the browser redirect at the end of an OAuth login.
  * Secondary instance connects and sends a SHOW command to unminimize the UI and exits.
  */
 object SingleInstance {
@@ -51,9 +60,15 @@ object SingleInstance {
 
     private val dataDir = File(ScAppDirs.getUserDataDir()).also {
         it.mkdirs()
+        restrictToOwner(it)
     }
     private val lockFile = File(dataDir, "app.lock")
+    // Was used for commands over TCP, which any local program or user could send
     private val portFile = File(dataDir, "app.port")
+
+    // Commands from a second launch: only this user can open the socket, and only these commands are accepted.
+    private val commandSocket = File(dataDir, "app.sock")
+    private val allowedCommands = setOf(Action.Global.SetMinimized.name, Action.Global.ConsumeLink.name)
 
     @Volatile
     private var lockChannel: FileChannel? = null
@@ -62,12 +77,14 @@ object SingleInstance {
     private var serverThread: Thread? = null
 
     private val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val commandScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val serverPort = CompletableDeferred<Int>()
 
     fun ensureSingleInstanceOrExit(openExistingInstance: Boolean) {
         if (tryAcquireLock()) {
             startServer()
+            startCommandServer()
             return
         }
         // Another instance seems to be running; try to notify it and exit.
@@ -111,7 +128,7 @@ object SingleInstance {
                     if (!serverPort.complete(port)) {
                         throw RuntimeException("Started IPC server twice on ports ${serverPort.getCompleted()} and $port")
                     }
-                    portFile.writeText(port.toString())
+                    portFile.delete()
                     log.i("IPC server started on 127.0.0.1:$port")
                     while (!Thread.currentThread().isInterrupted) {
                         val socket = server.accept()
@@ -134,15 +151,15 @@ object SingleInstance {
             } finally {
                 // Best effort cleanup
                 serverScope.cancel()
-                runCatching { portFile.delete() }
             }
         }
         // Also add a shutdown hook to clean files
         Runtime.getRuntime().addShutdownHook(thread(start = false) {
             serverScope.cancel()
-            runCatching { portFile.delete() }
+            commandScope.cancel()
+            runCatching { commandSocket.delete() }
             runCatching { lockChannel?.close() }
-            runCatching { lockFile.delete() }
+            // Keep the lock file: deleting it lets two instances lock two different files with the same name
         })
     }
 
@@ -152,9 +169,11 @@ object SingleInstance {
             val reader = BufferedReader(InputStreamReader(s.getInputStream()))
             val writer = PrintWriter(OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8), false)
             val line = reader.readLine()?.trim() ?: return
-            if (line.actionLooksLikeHttp()) {
-                speakHttp = true
+            if (!line.actionLooksLikeHttp()) {
+                log.w("Rejected a command sent over TCP")
+                return
             }
+            speakHttp = true
             val deferredResult = DeferredActionResultCallback()
             val immediateResult = UiState.headlessKeyboardActionHandler?.executeCommandFromIpc(line, deferredResult)
             val result = if (immediateResult == null) {
@@ -187,6 +206,70 @@ object SingleInstance {
                 writer.println(resultJson)
             }
             writer.flush()
+        }
+    }
+
+    private fun restrictToOwner(file: File) {
+        runCatching {
+            val mode = if (file.isDirectory) "rwx------" else "rw-------"
+            Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString(mode))
+        }.onFailure { log.w("Failed to restrict permissions of ${file.name}", it) }
+    }
+
+    private fun startCommandServer() {
+        thread(name = "single-instance-commands", isDaemon = true) {
+            try {
+                // We hold the lock, so a socket left here belongs to a process that is gone
+                commandSocket.delete()
+                ServerSocketChannel.open(StandardProtocolFamily.UNIX).use { server ->
+                    server.bind(UnixDomainSocketAddress.of(commandSocket.toPath()))
+                    restrictToOwner(commandSocket)
+                    while (!Thread.currentThread().isInterrupted) {
+                        val channel = server.accept()
+                        commandScope.launch {
+                            try {
+                                channel.use { handleCommand(it) }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                log.w("Command client error", e)
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                log.e("Command server error", e)
+            }
+        }
+    }
+
+    private suspend fun handleCommand(channel: SocketChannel) {
+        // Unix channels have no read timeout: closing the channel ends the read
+        val timeout = commandScope.launch {
+            delay(CLIENT_TIMEOUT_MILLIS.toLong().milliseconds)
+            channel.close()
+        }
+        val line = try {
+            Channels.newReader(channel, Charsets.UTF_8).buffered().readLine()?.trim() ?: return
+        } finally {
+            timeout.cancel()
+        }
+        val result = if (line.substringBefore(' ') !in allowedCommands) {
+            ActionResult.Failure("Command not allowed")
+        } else {
+            val deferredResult = DeferredActionResultCallback()
+            val immediateResult = UiState.headlessKeyboardActionHandler?.executeCommandFromIpc(line, deferredResult)
+            when {
+                immediateResult == null -> ActionResult.Failure("Not initialized")
+                (immediateResult as? ActionResult.Success)?.async == true ->
+                    withTimeoutOrNull(CLIENT_TIMEOUT_MILLIS.toLong().milliseconds) { deferredResult.actionResult.await() }
+                        ?: ActionResult.Failure("Timed out waiting for action result")
+                else -> immediateResult
+            }
+        }
+        Channels.newWriter(channel, Charsets.UTF_8).apply {
+            write(Json.encodeToString(result) + "\n")
+            flush()
         }
     }
 
@@ -223,29 +306,24 @@ object SingleInstance {
     private fun String.actionLooksLikeHttp() = startsWith("GET ")
 
     fun notifyExistingInstance(command: String): Boolean {
-        val port = runCatching { portFile.readText().trim().toInt() }.getOrNull()
-        if (port == null) {
-            log.w("Port file missing or invalid; cannot notify existing instance.")
-            return false
-        }
-        runCatching {
-            Socket(InetAddress.getByName(null), port).use { socket ->
-                socket.soTimeout = CLIENT_TIMEOUT_MILLIS
-                val writer = PrintWriter(socket.getOutputStream(), true)
-                val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
-                writer.println(command)
-                val response = reader.readLine() // read response
-                val parsedResponse = try {
-                    Json.decodeFromString<ActionResult>(response)
-                } catch (_: Exception) {
-                    null
+        return try {
+            SocketChannel.open(UnixDomainSocketAddress.of(commandSocket.toPath())).use { channel ->
+                // Never wait forever for an instance that is stuck
+                thread(isDaemon = true) {
+                    Thread.sleep(CLIENT_TIMEOUT_MILLIS + 5_000L)
+                    channel.close()
                 }
+                Channels.newWriter(channel, Charsets.UTF_8).apply {
+                    write(command.replace(Regex("[\r\n]+"), " ") + "\n")
+                    flush()
+                }
+                val response = Channels.newReader(channel, Charsets.UTF_8).buffered().readLine()
                 log.i("Result: $response")
-                return parsedResponse is ActionResult.Success
+                runCatching { Json.decodeFromString<ActionResult>(response) }.getOrNull() is ActionResult.Success
             }
-        }.onFailure {
-            log.w("Failed to notify existing instance on port $port", it)
+        } catch (e: Exception) {
+            log.w("Failed to notify existing instance", e)
+            false
         }
-        return false
     }
 }

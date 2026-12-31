@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.conversation.event
 
+import chat.schildi.revenge.preferences.voiceAuthorization
 import androidx.compose.runtime.*
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
@@ -93,14 +94,14 @@ internal suspend fun download(session: SessionId, base: String, text: String, la
     // Blocking URLConnection reads may outlive cancellation. Bound the caller's wait independently.
     val request = GlobalActionsScope.async(Dispatchers.IO) {
         try {
-            val token = checkNotNull(UiState.appGraph.sessionStore.getSession(session.value)).accessToken
+            val authorization = voiceAuthorization(session, base)
             ensureActive()
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 15000
             connection.readTimeout = 15000
             connection.requestMethod = "POST"
             connection.doOutput = true
-            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Authorization", authorization)
             connection.setRequestProperty("Content-Type", "application/json")
             val body = buildJsonObject {
                 put("text", text)
@@ -109,6 +110,7 @@ internal suspend fun download(session: SessionId, base: String, text: String, la
             connection.setFixedLengthStreamingMode(body.size)
             connection.checkServer(session.value, base)
             connection.outputStream.use { it.write(body) }
+            if (connection.responseCode == 401) chat.schildi.revenge.preferences.forgetVoiceAuthorization(session)
             check(connection.responseCode in 200..299)
             connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()

@@ -146,7 +146,7 @@ fun AudioLikeMessage(
         } else {
             0.dp
         },
-        allowTimestampOverlay = controls == null && details?.waveform.isNullOrEmpty() && messageMetadata?.preFormattedContent?.allowTimestampOverlay() != false,
+        allowTimestampOverlay = controls == null && details?.waveform.isNullOrEmpty() && messageMetadata?.preFormattedContent == null,
     ) {
         inReplyTo?.let {
             ReplyContent(it, threadInfo)
@@ -181,6 +181,15 @@ fun ColumnScope.AudioLikeMessageContent(
     onCaptionTextLayout: (TextLayoutResult?) -> Unit = {},
 ) {
     val waveform = details?.waveform
+    // NowMe: text first, then the attachment
+    if (messageMetadata?.preFormattedContent != null) {
+        TextLikeMessageContent(
+            messageMetadata.preFormattedContent,
+            interactionState ?: rememberMatrixFormatInteractionState(messageMetadata.preFormattedContent),
+            allowBigEmojiOnly = false,
+            modifier = Modifier.padding(bottom = Dimens.Conversation.captionPadding),
+        )
+    }
     if (controls != null) controls() else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Dimens.horizontalArrangement) {
         Icon(
             type.icon,
@@ -246,15 +255,7 @@ fun ColumnScope.AudioLikeMessageContent(
             )
         }
     }
-    if (messageMetadata?.preFormattedContent != null) {
-        TextLikeMessageContent(
-            messageMetadata.preFormattedContent,
-            interactionState ?: rememberMatrixFormatInteractionState(messageMetadata.preFormattedContent),
-            allowBigEmojiOnly = false,
-            modifier = Modifier.padding(top = Dimens.Conversation.captionPadding),
-            onTextLayout = onCaptionTextLayout,
-        )
-    } else if (waveform != null) {
+    if (messageMetadata?.preFormattedContent == null && waveform != null) {
         LaunchedEffect(Unit) {
             onCaptionTextLayout(null)
         }

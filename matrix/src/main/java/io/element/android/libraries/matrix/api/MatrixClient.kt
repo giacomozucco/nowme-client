@@ -169,6 +169,8 @@ interface MatrixClient {
     suspend fun fetchRoomAccountData(roomId: RoomId, eventType: String): Result<String?>
     suspend fun setRoomAccountData(roomId: RoomId, eventType: String, content: String): Result<Unit>
     suspend fun getUrlPreviewJson(url: String): String
+    /** NowMe: short-lived token that proves who we are without giving access to the account, with its lifetime in seconds. */
+    suspend fun requestIdentityToken(): Pair<String, Long>
     suspend fun getMutualRooms(userId: UserId, from: String? = null): Result<MutualRoomsPagedInfo>
     suspend fun getRecentEmojiUsages(): Result<List<RecentEmoji>>
     suspend fun shutdownClient()

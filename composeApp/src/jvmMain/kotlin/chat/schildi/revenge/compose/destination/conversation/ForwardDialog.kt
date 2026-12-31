@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -86,15 +88,29 @@ private fun ColumnScope.ForwardPicker(vm: ConversationViewModel) {
         if (selected.remove(target.key) == null) selected[target.key] = target
     }
     fun enter() {
-        // Enter never sends to a chat that was not explicitly selected: first Enter selects, second sends.
-        if (selected.isEmpty()) visible.getOrNull(cursor)?.let(::toggle) else vm.sendForward(selected.values.toList())
+        // Enter only selects, so it can never send to fewer chats than expected. Ctrl+Enter or the button sends.
+        visible.getOrNull(cursor)?.let(::toggle)
+    }
+    if (selected.isNotEmpty()) FlowRow(
+        Modifier.fillMaxWidth().heightIn(max = 120.dp).verticalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        selected.values.sortedBy { it.name.lowercase() }.forEach { target ->
+            InputChip(
+                selected = true,
+                onClick = { selected.remove(target.key) },
+                label = { Text(target.name, Modifier.widthIn(max = 200.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingIcon = { Icon(Icons.Default.Close, stringResource(Res.string.forward_remove), Modifier.size(18.dp)) },
+            )
+        }
     }
     SearchInput(query, { query = it }, Modifier.focusRequester(focus).onPreviewKeyEvent {
         if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         when (it.key) {
             Key.DirectionUp -> cursor = (cursor - 1).coerceAtLeast(0)
             Key.DirectionDown -> cursor = (cursor + 1).coerceAtMost(visible.lastIndex.coerceAtLeast(0))
-            Key.Enter, Key.NumPadEnter -> if (it.isCtrlPressed) visible.getOrNull(cursor)?.let(::toggle) else enter()
+            Key.Enter, Key.NumPadEnter -> if (!it.isCtrlPressed) enter()
+                else if (selected.isNotEmpty()) vm.sendForward(selected.values.toList())
             Key.Escape -> vm.dismissForward()
             else -> return@onPreviewKeyEvent false
         }

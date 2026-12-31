@@ -39,7 +39,8 @@ private class Recording(val file: File) {
     var start = 0L
     var x = 0f
     var y = 0f
-    val samples = mutableListOf<Float>()
+    // Added on the main thread, read on the recorder thread
+    val samples = java.util.concurrent.CopyOnWriteArrayList<Float>()
 }
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -57,7 +58,8 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
     }
     var active by remember(model) { mutableStateOf<Recording?>(null) }
     var locked by remember(model) { mutableStateOf(false) }
-    fun finish(send: Boolean) {
+    // keep: the recording was interrupted, so leave it above the composer instead of throwing it away
+    fun finish(send: Boolean, keep: Boolean = false) {
         val take = active ?: return
         active = null
         locked = false
@@ -67,10 +69,11 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
             val recorder = take.recorder
             val stopped = runCatching { checkNotNull(recorder).stop() }.isSuccess
             recorder?.release()
-            if (send && stopped && duration >= 350) {
+            if (stopped && (send && duration >= 350 || keep && duration >= 1000)) {
                 val levels = take.samples.chunked((take.samples.size + 99).coerceAtLeast(100) / 100).map { it.max() }
                 withContext(Dispatchers.Main) {
-                    model.sendVoice(take.file, duration, levels, draft) { toast(error) }
+                    if (send) model.sendVoice(take.file, duration, levels, draft) { toast(error) }
+                    else model.keepVoice(take.file, duration, levels, draft)
                 }
             } else {
                 take.file.delete()
@@ -86,7 +89,7 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
         view.keepScreenOn = active != null
         onDispose { view.keepScreenOn = false }
     }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { finish(false) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { finish(send = false, keep = true) }
     val mic = android.Manifest.permission.RECORD_AUDIO
     // 28/12 (Giacomo 75543): i vocali lunghi tenuti premuti si annullavano da soli. Il pollice che scivola a sinistra
     // di poco (64 dp) annullava, e un ACTION_CANCEL di sistema (genitore che intercetta) buttava la registrazione.
@@ -137,14 +140,14 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
                 val left = it.x - event.rawX
                 val up = it.y - event.rawY
                 if (left > cancelDistance && left > 2 * kotlin.math.abs(up)) {
-                    android.util.Log.i("NowMeVoice", "annullato: scorrimento a sinistra")
+                    android.util.Log.i("NowMeVoice", "cancelled: slide to the left")
                     finish(false)
                 } else if (up > lockDistance && up > kotlin.math.abs(left)) locked = true
             }
             MotionEvent.ACTION_UP -> finish(true)
             MotionEvent.ACTION_CANCEL -> active?.let {
                 if (it.start != 0L && elapsedRealtime() - it.start >= 1000) {
-                    android.util.Log.i("NowMeVoice", "ACTION_CANCEL dal sistema: registrazione bloccata, non buttata")
+                    android.util.Log.i("NowMeVoice", "System ACTION_CANCEL: recording locked, not discarded")
                     locked = true
                 } else finish(false)
             }

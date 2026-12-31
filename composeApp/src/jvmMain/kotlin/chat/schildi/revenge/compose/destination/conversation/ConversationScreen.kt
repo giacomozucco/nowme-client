@@ -599,6 +599,8 @@ fun ConversationScreen(
 
                 RoomUpgradeRow(viewModel)
 
+                chat.schildi.revenge.compose.composer.UnsentVoiceRows(viewModel)
+
                 val shouldShowComposer = viewModel.shouldShowComposer.collectAsState().value
                 val shouldAutoFocusComposer = FocusRole.MESSAGE_COMPOSER.shouldAutoRequestFocus()
                 LaunchedEffect(shouldShowComposer) {

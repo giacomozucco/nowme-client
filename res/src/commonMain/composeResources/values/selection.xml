@@ -25,4 +25,6 @@
     <string name="action_retry_send">Retry sending</string>
     <string name="action_send_anyway">Send anyway</string>
     <string name="verification_accepted_hint">Now press "Start emoji verification" here or on the other device</string>
+    <string name="forward_remove">Remove</string>
+    <string name="send_unverified_prompt">Someone you verified has devices they have not confirmed: %1$s. Usually it is a new phone, but someone else could have added it to read your messages. Send to these devices too?</string>
 </resources>

@@ -11,7 +11,7 @@
     <string name="voice_en">Also in English: %1$s</string>
     <string name="voice_it">Also in Italian: %1$s</string>
     <string name="speech_fallback">Voice server unavailable. Using the phone’s voice.</string>
-    <string name="speech_warn">Send message text and your Matrix access token to this server? Only proceed if you trust it with your account.</string>
+    <string name="speech_warn">Send the message text and a temporary proof of your Matrix identity to this server? Only proceed if you trust it with your messages.</string>
     <string name="voice_auto">Automatically transcribe voice messages</string>
     <string name="voice_retry">Retry</string>
     <string name="voice_play">Play</string>
@@ -23,4 +23,7 @@
     <string name="voice_failed">Playback failed</string>
     <string name="read_from_here">Read from here</string>
     <string name="stop_reading">Stop reading</string>
+    <string name="voice_unsent">Voice message not sent · %1$s</string>
+    <string name="voice_unsent_sending">Sending voice message · %1$s</string>
+    <string name="voice_unsent_discard">Discard</string>
 </resources>

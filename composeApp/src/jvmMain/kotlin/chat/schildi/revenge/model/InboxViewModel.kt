@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model
 
+import kotlinx.coroutines.flow.flatMapLatest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import chat.schildi.revenge.preferences.RevengePrefs
@@ -371,6 +372,29 @@ class InboxViewModel(
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    private val moreMessages = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** NowMe: messages matching the search, null while not searching. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val messageSearch = combine(
+        searchTerm.map { !it.isNullOrBlank() }.distinctUntilChanged(),
+        combinedSessions.map { sessions -> sessions.map { it.client } },
+        settings,
+    ) { searching, clients, settings ->
+        // The same accounts as the list of chats
+        if (!searching) null else clients.filter {
+            if (settings.selectedAccounts.isNotEmpty()) it.sessionId in settings.selectedAccounts
+            else it.sessionId !in settings.hiddenAccounts
+        }
+    }.distinctUntilChanged().flatMapLatest { clients ->
+        if (clients == null) flowOf(null) else searchMessages(clients, searchTerm, allRooms, moreMessages)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(60_000), null)
+
+    fun loadMoreMessages() {
+        moreMessages.trySend(Unit)
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val accounts = combinedSessions.flatMerge(

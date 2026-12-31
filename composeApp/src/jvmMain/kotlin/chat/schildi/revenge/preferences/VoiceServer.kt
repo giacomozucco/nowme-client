@@ -1,9 +1,38 @@
 package chat.schildi.revenge.preferences
 
 import androidx.compose.runtime.*
+import chat.schildi.revenge.UiState
+import io.element.android.libraries.matrix.api.core.SessionId
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import javax.net.ssl.HttpsURLConnection
+
+private data class Identity(val token: String, val expiresAt: Long)
+private val identities = java.util.concurrent.ConcurrentHashMap<Pair<SessionId, String>, Identity>()
+
+/**
+ * The voice server gets a temporary proof of identity, never the access token of the Matrix session.
+ * One per server, so a server never receives a proof already given to another one.
+ */
+internal suspend fun voiceAuthorization(session: SessionId, base: String): String {
+    // Wall clock: the monotonic one stops while the device sleeps
+    val now = System.currentTimeMillis()
+    val key = session to base
+    val identity = identities[key]?.takeIf { it.expiresAt > now }
+        ?: checkNotNull(UiState.currentClientFor(session)).requestIdentityToken().let { (token, lifetime) ->
+            Identity(token, now + (lifetime - 300) * 1000).also { identities[key] = it }
+        }
+    return "OpenID ${identity.token}"
+}
+
+/** After a refusal, the next request asks for a new proof. */
+internal fun forgetVoiceAuthorization(session: SessionId) {
+    identities.keys.removeAll { it.first == session }
+}
+
+internal fun retainVoiceAuthorizations(sessions: List<SessionId>) {
+    identities.keys.removeAll { it.first !in sessions }
+}
 
 @Composable
 internal fun voiceServer(user: String) =

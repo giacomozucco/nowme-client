@@ -62,6 +62,12 @@ internal actual fun UpdateButton() {
             val apk = withContext(Dispatchers.IO) {
                 release.download(context.cacheDir) { percent = it }
             }
+            // Android checks the signature only against an installed app with the same package name.
+            val apkPackage = context.packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName
+            if (apkPackage != context.packageName) {
+                apk.delete()
+                throw InvalidChecksum()
+            }
             val uri = FileProvider.getUriForFile(context, context.fileProviderAuthority, apk)
             context.startActivity(Intent(Intent.ACTION_INSTALL_PACKAGE, uri).apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -2562,7 +2562,7 @@ class KeyboardActionHandler(
                     )
                     publishMessage(ConfirmActionAppMessage(
                         message = if (matrix) {
-                            "Inviare descrizione, ultimo errore, dati del dispositivo e log nella stanza privata non cifrata NowMe bug? L’amministratore del server potrà leggerli.".toStringHolder()
+                            "Send the description, last error, device details and logs to the private, unencrypted room NowMe bug? The server administrator will be able to read them.".toStringHolder()
                         } else Res.string.action_send_bug_report_prompt.toStringHolder(),
                         confirmText = Res.string.action_send.toStringHolder(),
                         bugDescription = description,

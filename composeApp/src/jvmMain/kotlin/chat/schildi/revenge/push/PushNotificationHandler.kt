@@ -24,6 +24,7 @@ import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.exception.NotificationResolverException
 import io.element.android.libraries.matrix.api.notification.NotificationContent
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -149,6 +150,7 @@ object PushNotificationHandler {
             }
 
         var didNotify = false
+        var shouldRetry = false
 
         if (pushes.isNotEmpty()) {
             val result = client.notificationService.getNotifications(
@@ -191,6 +193,7 @@ object PushNotificationHandler {
                         NotificationResolverException.EventRedacted -> true
                         is NotificationResolverException.UnknownError -> false
                     }
+                    if (!countsAsResolved) shouldRetry = true
                     pushDao.updatePushes(
                         listOf(
                             push.copy(
@@ -209,15 +212,32 @@ object PushNotificationHandler {
                         platformRedactNotificationMessage(data.sessionId, data.roomId, redactedEventId)
                     }
                 } else {
-                    didNotify = true
-                    platformNotifyMessage(
-                        id = NotificationId.Event(
-                            sessionId = data.sessionId,
-                            roomId = data.roomId,
-                            eventId = data.eventId,
-                        ),
-                        data = data,
-                    )
+                    // NowMe: a failure while posting must show up in the push history and be retried, not vanish.
+                    try {
+                        platformNotifyMessage(
+                            id = NotificationId.Event(
+                                sessionId = data.sessionId,
+                                roomId = data.roomId,
+                                eventId = data.eventId,
+                            ),
+                            data = data,
+                        )
+                        didNotify = true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        log.e("Failed to post notification for $sessionId/${push.roomId}/${push.eventId}", e)
+                        shouldRetry = true
+                        pushDao.updatePushes(
+                            listOf(
+                                push.copy(
+                                    failureCount = push.failureCount + 1,
+                                    lastFailure = "Failed to post: $e",
+                                )
+                            )
+                        )
+                        return@forEach
+                    }
                 }
                 pushDao.markPushResolved(
                     sessionId = data.sessionId.value,
@@ -256,7 +276,7 @@ object PushNotificationHandler {
                     .onFailure { log.w("Failed to fetch read marker for $sessionId/$roomId", it) }
                     .getOrNull()
                     ?.let {
-                        json.decodeFromString<FullyReadContent>(it).eventId?.let(::EventId)
+                        tryOrNull { json.decodeFromString<FullyReadContent>(it) }?.eventId?.let(::EventId)
                     }?.let { readMarker ->
                         log.d { "Checking for auto-dismiss on $sessionId, $roomId, $readMarker via re-fetched read marker" }
                         if (readMarker !in receipts) {
@@ -268,6 +288,7 @@ object PushNotificationHandler {
 
         pushDao.deleteOldPushHistory()
 
-        return PushResolutionOutcome.Done
+        // Retries stop on their own once each push exceeds MAX_FAILURES and is no longer pending
+        return if (shouldRetry) PushResolutionOutcome.TransientFailure else PushResolutionOutcome.Done
     }
 }

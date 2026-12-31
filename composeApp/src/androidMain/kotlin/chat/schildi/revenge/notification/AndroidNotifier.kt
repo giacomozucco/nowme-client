@@ -208,6 +208,8 @@ object AndroidNotifier {
         val messagingStyle = existingNotification?.let {
             NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it)
         } ?: NotificationCompat.MessagingStyle(ownUser)
+        // Before adding the new messages, to match the event IDs tracked so far
+        val previousMessageCount = messagingStyle.messages.size
         messagingStyle
             .setConversationTitle(data.roomDisplayName)
             .setGroupConversation(!data.isDirect)
@@ -315,7 +317,6 @@ object AndroidNotifier {
 
         // Track one event ID per added message, so we can look up by index.
         // Note that one event may cause multiple notifications to be added (e.g. for attachment captions).
-        val previousMessageCount = messagingStyle.messages.size
         val previousEventIds =
             existingNotification?.extras?.getStringArrayList(EXTRA_EVENT_IDS)?.toList()
                 ?: emptyList()
@@ -357,6 +358,9 @@ object AndroidNotifier {
         } ?: NotificationCompat.Builder(context, channelId)
             .setContentIntent(id.createPendingIntent(context, notificationId))
 
+        // NowMe: clearInvisibleActions() reads the builder extras without a null check, and a fresh builder has none
+        // until getExtras() creates them. Without this every new notification crashes before being posted.
+        builder.getExtras()
         val notification = builder
             .clearActions()
             .clearInvisibleActions()

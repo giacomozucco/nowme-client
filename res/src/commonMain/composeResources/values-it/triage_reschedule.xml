@@ -1,7 +1,0 @@
-<resources>
-    <string name="triage_reschedule">Rischedula</string>
-    <string name="triage_delegate">Delega</string>
-    <string name="triage_ok">Chiesto a Naomi</string>
-    <string name="triage_error">Richiesta non riuscita: %1$s</string>
-    <string name="report_bug_with_logs">Segnala bug con log</string>
-</resources>

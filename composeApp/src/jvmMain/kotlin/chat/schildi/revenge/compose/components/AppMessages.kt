@@ -56,14 +56,14 @@ fun AppMessages(
                 if (message.dismissedTimestamp == null) {
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = dismiss,
-                        title = { Text("Segnala bug con log") },
+                        title = { Text("Report bug with logs") },
                         text = {
                             androidx.compose.foundation.layout.Column {
                                 Text(message.message.render())
                                 androidx.compose.material3.OutlinedTextField(
                                     value = message.bugDescription.value,
                                     onValueChange = { message.bugDescription.value = it },
-                                    label = { Text("Descrizione facoltativa") },
+                                    label = { Text("Optional description") },
                                     maxLines = 4,
                                 )
                             }

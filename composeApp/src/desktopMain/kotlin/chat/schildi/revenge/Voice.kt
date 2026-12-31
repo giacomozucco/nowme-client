@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -119,12 +120,17 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
         }
         Dialog(onDismissRequest = { active = null }) {
             val focus = remember { FocusRequester() }
+            var cancelFocused by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { focus.requestFocus() }
             Surface(shape = MaterialTheme.shapes.large, tonalElevation = 8.dp) {
                 Column(Modifier.padding(20.dp).onPreviewKeyEvent {
                     when (it.key) {
                         Key.Escape -> if (it.type == KeyEventType.KeyDown) active = null
-                        Key.Enter, Key.NumPadEnter -> if (it.type == KeyEventType.KeyDown) take.send = true
+                        Key.Enter, Key.NumPadEnter -> if (cancelFocused) {
+                            return@onPreviewKeyEvent false
+                        } else if (it.type == KeyEventType.KeyDown) {
+                            take.send = true
+                        }
                         else -> return@onPreviewKeyEvent false
                     }
                     true
@@ -138,7 +144,7 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(Modifier.width(320.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        TextButton({ active = null }) { Text(stringResource(Res.string.action_cancel)) }
+                        TextButton({ active = null }, Modifier.onFocusChanged { cancelFocused = it.isFocused }) { Text(stringResource(Res.string.action_cancel)) }
                         Spacer(Modifier.weight(1f))
                         Button({ take.send = true }) { Text(stringResource(Res.string.action_send)) }
                     }

@@ -1,5 +1,6 @@
 package chat.schildi.revenge.push
 
+import chat.schildi.revenge.WidgetSyncWorker
 import co.touchlab.kermit.Logger
 import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.PushService
@@ -11,6 +12,7 @@ class PushServiceImpl : PushService() {
 
     override fun onMessage(message: PushMessage, instance: String) {
         PushNotificationHandler.onPushReceived(message.content, instance)
+        WidgetSyncWorker.schedule(applicationContext) // NowMe
     }
 
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {

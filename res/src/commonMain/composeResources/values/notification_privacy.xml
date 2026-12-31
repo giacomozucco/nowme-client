@@ -2,4 +2,6 @@
 <resources>
     <string name="pref_hide_notification_text">Hide message text in notifications</string>
     <string name="notification_hidden_message">New message</string>
+    <string name="pref_remove_media_location">Remove location from photos and videos</string>
+    <string name="pref_remove_media_location_summary">Before sending, remove where they were taken. Turn off to send originals.</string>
 </resources>

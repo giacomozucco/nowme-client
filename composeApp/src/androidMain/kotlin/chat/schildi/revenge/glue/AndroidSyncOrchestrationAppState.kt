@@ -9,17 +9,34 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import chat.schildi.matrixsdk.ScSyncOrchestrationAppStateProvider
+import chat.schildi.revenge.InboxWidget
+import chat.schildi.revenge.ScCoroutines
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 object AndroidSyncOrchestrationAppStateProvider : ScSyncOrchestrationAppStateProvider {
+    private const val AFTER_CLOSING = 8_000L
     private lateinit var appLifecycle: Lifecycle
-    @Volatile private var carActive = false
+    private val inForeground = MutableStateFlow(false)
+    private val carActive = MutableStateFlow(false)
+    private val temporaryWork = MutableStateFlow(0)
+    private val scope = ScCoroutines.scope(Dispatchers.Default, "AppActive")
+
+    /** Whether the app itself is open, regardless of the other reasons to sync. */
+    val isInForeground: StateFlow<Boolean> = inForeground
 
     private val appActive = MutableStateFlow(false)
     private val networkAvailable = MutableStateFlow(false)
@@ -33,18 +50,37 @@ object AndroidSyncOrchestrationAppStateProvider : ScSyncOrchestrationAppStatePro
 
         appLifecycle = ProcessLifecycleOwner.get().lifecycle
         val connectivityManager = application.getSystemService(ConnectivityManager::class.java)
-        appActive.value = isAppInForeground()
+        inForeground.value = isAppInForeground()
+        appActive.value = inForeground.value
+        combine(inForeground, carActive, temporaryWork) { foreground, car, work -> foreground || car || work > 0 }
+            .onEach { appActive.value = it }
+            .launchIn(scope)
 
         appLifecycle.addObserver(LifecycleEventObserver { _, _ ->
-            appActive.value = carActive || isAppInForeground()
+            val wasInForeground = inForeground.value
+            val foreground = isAppInForeground()
+            if (wasInForeground && !foreground && InboxWidget.isInstalled(application)) {
+                // What was just read is confirmed by the server a moment later: let the widget see it.
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { whileActive { delay(AFTER_CLOSING) } }
+            }
+            inForeground.value = foreground
         })
         connectivityManager.registerDefaultNetworkCallback(networkCallback)
     }
 
     /** NowMe: the car screen counts as the app being open. */
     fun setCarActive(active: Boolean) {
-        carActive = active
-        appActive.value = active || isAppInForeground()
+        carActive.value = active
+    }
+
+    /** NowMe: keeps syncing during [block], even with the app closed. */
+    suspend fun whileActive(block: suspend () -> Unit) {
+        temporaryWork.update { it + 1 }
+        try {
+            block()
+        } finally {
+            temporaryWork.update { it - 1 }
+        }
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {

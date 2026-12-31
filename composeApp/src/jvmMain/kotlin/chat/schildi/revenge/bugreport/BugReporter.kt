@@ -163,7 +163,7 @@ class BugReporter(
                         appendLine("NowMe $platformVersionName (versionCode $platformVersionCode)")
                         appendLine("$platformOsDebugName · $platformDeviceModel")
                         appendLine(Instant.now())
-                        lastError?.let { appendLine("Ultimo errore: ${redactSecrets(it)}") }
+                        lastError?.let { appendLine("Last error: ${redactSecrets(it)}") }
                     }
                     MatrixReport(okHttpClient(), session).send(text, gzippedFiles)
                     return@withContext

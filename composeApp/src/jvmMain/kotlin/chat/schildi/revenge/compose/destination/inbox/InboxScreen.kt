@@ -176,7 +176,14 @@ fun InboxScreen(
                     onSelect = viewModel::setSpaceSelection,
                     preferredSessionId = preferredSessionId,
                 )
-                val rooms = roomsState?.rooms
+                // NowMe: a search also finds messages, unless the user is choosing where to share something
+                val searching = !roomsState?.searchTerm.isNullOrBlank() && pendingShare == null
+                val messageSearch = viewModel.messageSearch.collectAsState().value
+                var allChats by remember(roomsState?.searchTerm) { mutableStateOf(false) }
+                val foundRooms = roomsState?.rooms
+                val rooms = if (searching && !iconsOnly && !allChats && foundRooms != null && foundRooms.size > SEARCH_CHATS) {
+                    remember(foundRooms) { foundRooms.take(SEARCH_CHATS) }
+                } else foundRooms
                 val roomsByRoomId = viewModel.roomsByRoomId.collectAsState().value
                 val dmsByHeroes = viewModel.dmsByHeroes.collectAsState().value
                 val needsAccountDisambiguation = (accountsSorted?.count { it.isCurrentlyVisible } ?: 0) > 1
@@ -212,7 +219,7 @@ fun InboxScreen(
                     }
                     val activity = remember(rooms) { rooms.associate { it.key to it.activityTime } }
                     var previous by remember(listState) { mutableStateOf(activity) }
-                    val atBottom = !listState.canScrollBackward
+                    val atBottom by remember(listState) { derivedStateOf { !listState.canScrollBackward } }
                     LaunchedEffect(listState, activity, atBottom) {
                         if (activity != previous) {
                             val updated = activity.any { (key, time) ->
@@ -246,7 +253,7 @@ fun InboxScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     TriageFeedback(false)
-                    if (rooms.isNullOrEmpty()) {
+                    if (rooms.isNullOrEmpty() && !searching) {
                         Column(contentModifier.fillMaxSize()) {
                             if (selectorAccounts != null) {
                                 AccountSelectorRow(
@@ -323,7 +330,7 @@ fun InboxScreen(
                                 }
                             }
                             items(
-                                rooms,
+                                rooms.orEmpty(),
                                 key = { room ->
                                     Pair(room.sessionId, room.summary.roomId)
                                 }
@@ -345,6 +352,13 @@ fun InboxScreen(
                                     iconsOnly = iconsOnly,
                                 )
                             }
+                            if (searching && !iconsOnly) messageResults(
+                                state = messageSearch,
+                                chats = rooms.orEmpty().size,
+                                hiddenChats = foundRooms.orEmpty().size - rooms.orEmpty().size,
+                                showAllChats = { allChats = true },
+                                loadMore = viewModel::loadMoreMessages,
+                            )
                         }
 
                         val incomingShare = pendingShare

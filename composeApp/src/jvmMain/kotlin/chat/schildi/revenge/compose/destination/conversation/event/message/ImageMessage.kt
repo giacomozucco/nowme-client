@@ -100,17 +100,14 @@ fun ImageMessage(
     modifier: Modifier = Modifier,
     thumbnail: MediaSource? = null,
 ) {
-    val captionLayoutResult = remember { mutableStateOf<TextLayoutResult?>(null) }
     val isTransparent = isSticker && messageMetadata?.preFormattedContent == null && inReplyTo == null
     MessageBubble(
         isOwn = isOwn,
         timestamp = timestamp,
         modifier = modifier,
         padding = PaddingValues(Dimens.Conversation.imageBubbleInnerPadding),
-        contentTextLayoutResult = captionLayoutResult.value,
         isMediaOverlay = true,
         transparent = isTransparent,
-        allowTimestampOverlay = messageMetadata?.preFormattedContent?.allowTimestampOverlay() != false,
     ) {
         inReplyTo?.let {
             ReplyContent(
@@ -119,11 +116,12 @@ fun ImageMessage(
                 Modifier.padding(Dimens.Conversation.messageBubbleInnerPadding),
             )
         }
-        val topRadius = if (inReplyTo == null) Dimens.Conversation.messageBubbleCornerRadius else 0.dp
-        val bottomRadius = if (messageMetadata?.preFormattedContent == null)
+        // NowMe: the caption goes above the media, so only the bottom corners always match the bubble
+        val topRadius = if (inReplyTo == null && messageMetadata?.preFormattedContent == null)
             Dimens.Conversation.messageBubbleCornerRadius
         else
             0.dp
+        val bottomRadius = Dimens.Conversation.messageBubbleCornerRadius
         val shape = RoundedCornerShape(
             topStart = topRadius,
             topEnd = topRadius,
@@ -157,7 +155,6 @@ fun ImageMessage(
             caption = messageMetadata?.preFormattedContent,
             interactionState = interactionState,
             shape = shape,
-            onCaptionTextLayout = { captionLayoutResult.value = it }
         )
     }
 }
@@ -186,6 +183,25 @@ fun ColumnScope.ImageMessageContent(
         }
     },
 ) {
+    // NowMe: text first, then the media
+    if (caption != null) {
+        TextLikeMessageContent(
+            caption,
+            allowBigEmojiOnly = false,
+            modifier = Modifier.padding(
+                top = Dimens.Conversation.messageBubbleInnerPadding,
+                bottom = Dimens.Conversation.captionPadding,
+                start = Dimens.Conversation.messageBubbleInnerPadding,
+                end = Dimens.Conversation.messageBubbleInnerPadding,
+            ),
+            onTextLayout = onCaptionTextLayout,
+            interactionState = interactionState ?: rememberMatrixFormatInteractionState(caption),
+        )
+    } else {
+        LaunchedEffect(Unit) {
+            onCaptionTextLayout(null)
+        }
+    }
     Box(
         modifier = Modifier.align(Alignment.CenterHorizontally),
         contentAlignment = Alignment.Center,
@@ -236,24 +252,6 @@ fun ColumnScope.ImageMessageContent(
             }
         }
         overlay()
-    }
-    if (caption != null) {
-        TextLikeMessageContent(
-            caption,
-            allowBigEmojiOnly = false,
-            modifier = Modifier.padding(
-                top = Dimens.Conversation.captionPadding,
-                bottom = Dimens.Conversation.messageBubbleInnerPadding,
-                start = Dimens.Conversation.messageBubbleInnerPadding,
-                end = Dimens.Conversation.messageBubbleInnerPadding,
-            ),
-            onTextLayout = onCaptionTextLayout,
-            interactionState = interactionState ?: rememberMatrixFormatInteractionState(caption),
-        )
-    } else {
-        LaunchedEffect(Unit) {
-            onCaptionTextLayout(null)
-        }
     }
 }
 
