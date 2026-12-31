@@ -3,8 +3,16 @@ package chat.schildi.revenge.compose.destination.conversation.event
 import chat.schildi.revenge.model.mediaShape
 import chat.schildi.revenge.recording
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
+import chat.schildi.revenge.media.ScopedMediaKey
+import chat.schildi.revenge.compose.components.AttachmentProgress
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -115,14 +123,35 @@ fun EventRow(
         val selectable = event.eventId != null && event.content is MessageContent
         val checked = event.eventId?.let { it in selected } == true
         val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        Box(if (desktopSpeech) Modifier.hoverable(hover) else Modifier) {
+        val attachment = (event.content as? MessageContent)?.type as? MessageTypeWithAttachment
+        val opensMedia = attachment != null && !attachment.mediaShape().inlineAudio
+        Box(
+            (if (desktopSpeech) Modifier.hoverable(hover) else Modifier)
+                // Desktop: Ctrl+click (Cmd+click on macOS) selects or deselects a message, like any desktop list.
+                .pointerInput(selectable) {
+                    if (!selectable) return@pointerInput
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            val mods = e.keyboardModifiers
+                            if (e.type == PointerEventType.Press && e.buttons.isPrimaryPressed &&
+                                (mods.isCtrlPressed || mods.isMetaPressed)
+                            ) {
+                                viewModel.toggleSelection(event)
+                                e.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
+        ) {
             Column(
                 modifier
                     .padding(start = if (checked) 24.dp else 0.dp)
                     .keyFocusable(
                         FocusRole.LIST_ITEM,
                         focusId,
-                        onDoubleClick = if (selectable && roomPermissions?.canSendReactions == true) ({
+                        // combinedClickable waits for the second tap when a double action is present.
+                        onDoubleClick = if (!opensMedia && selectable && roomPermissions?.canSendReactions == true) ({
                             viewModel.toggleReaction(EventOrTransactionId.from(event.eventId, event.transactionId), "👍")
                             Unit
                         }) else null,
@@ -188,6 +217,12 @@ fun EventRow(
                 ReadReceiptsRow(
                     receipts = event.receipts,
                     roomMembersById = roomMembersById,
+                )
+            }
+            if (attachment != null && opensMedia) {
+                AttachmentProgress(
+                    ScopedMediaKey(viewModel.sessionId, attachment.source.safeUrl),
+                    Modifier.matchParentSize(),
                 )
             }
             val spoken = event.reading(viewModel.sessionId)

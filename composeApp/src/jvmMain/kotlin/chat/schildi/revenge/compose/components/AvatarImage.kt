@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import chat.schildi.revenge.media.ScopedMediaKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
@@ -116,6 +117,9 @@ fun AvatarImage(
                 is AsyncImagePainter.State.Loading -> {
                     AvatarFallback(displayName, shape, size, isLoading = true)
                 }
+            }
+            if (source is EditImageValue.Remote && sessionId != null) {
+                AttachmentProgress(ScopedMediaKey(sessionId, source.mediaSource.safeUrl), Modifier.size(size))
             }
         }
     }

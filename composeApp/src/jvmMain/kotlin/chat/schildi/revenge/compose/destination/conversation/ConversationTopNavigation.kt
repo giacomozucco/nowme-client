@@ -3,6 +3,7 @@ package chat.schildi.revenge.compose.destination.conversation
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import chat.schildi.revenge.compose.components.importanceEntry
 import chat.schildi.revenge.model.RevengeRoomListDataSource
@@ -40,6 +41,7 @@ import chat.schildi.revenge.compose.components.TopNavigationIcon
 import chat.schildi.revenge.compose.components.TopNavigationSearchOrTitle
 import chat.schildi.revenge.compose.components.TopNavigationTitle
 import chat.schildi.revenge.compose.components.WithContextMenu
+import chat.schildi.revenge.compose.destination.split.LocalMultiPaneMeta
 import chat.schildi.revenge.compose.focus.LocalFocusParent
 import chat.schildi.revenge.compose.focus.keyFocusable
 import chat.schildi.revenge.compose.focus.rememberFocusId
@@ -57,7 +59,7 @@ import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.chat_offline
 import shire.res.generated.resources.chat_syncing
 import shire.res.generated.resources.Res
-import shire.res.generated.resources.action_close
+import shire.res.generated.resources.action_back
 import shire.res.generated.resources.action_close_unread
 import shire.res.generated.resources.action_show_room_members
 import shire.res.generated.resources.dev_tools_title
@@ -99,6 +101,13 @@ fun ConversationTopNavigation(
     val focusParent = LocalFocusParent.current
     val destinationState = LocalDestinationState.current
     TopNavigation {
+        // In a collapsed split the conversation is the only rendered child (index 0).
+        val inboxVisible = generateSequence(LocalMultiPaneMeta.current) { it.parentMeta }.any {
+            it.parent == DestinationEnum.InboxConversationSplit && it.childIndex == 1
+        }
+        if (!inboxVisible) {
+            ConversationBackButton()
+        }
         // Running is the normal steady state of an active sync: show the icon only while loading or when sync is down.
         val offline = syncState == SyncState.Offline || syncState == SyncState.Error || syncState == SyncState.Terminated
         if (offline || loading) {
@@ -322,50 +331,56 @@ fun ConversationTopNavigation(
                 }
             }
         }
-        val canBypassMarkReadOnClose = ScPrefs.AUTO_MARK_AS_READ_TRIGGER.value() == ScPrefs.AutoMarkAsReadTrigger.ROOM_CLOSE.name
-        if (canBypassMarkReadOnClose) {
-            val directLongpressAction = ScPrefs.LONGPRESS_CLOSE_TO_UNREAD.value()
-            val focusId = rememberFocusId()
-            WithContextMenu(
-                focusId = focusId,
-                entries = persistentListOf(
-                    ContextMenuActionEntry(
-                        Res.string.action_close.toStringHolder(),
-                        null,
-                        Action.Navigation.CloseDestination,
-                        keyboardShortcut = Key.C,
-                    ),
-                    ContextMenuActionEntry(
-                        Res.string.action_close_unread.toStringHolder(),
-                        null,
-                        Action.Conversation.CloseConversationBypassingReadTracking,
-                        keyboardShortcut = Key.U,
-                    ),
+    }
+}
+
+@Composable
+private fun ConversationBackButton() {
+    val destinationState = LocalDestinationState.current
+    val keyHandler = LocalKeyboardActionHandler.current
+    val canBypassMarkReadOnClose = ScPrefs.AUTO_MARK_AS_READ_TRIGGER.value() == ScPrefs.AutoMarkAsReadTrigger.ROOM_CLOSE.name
+    if (canBypassMarkReadOnClose) {
+        val directLongpressAction = ScPrefs.LONGPRESS_CLOSE_TO_UNREAD.value()
+        val focusId = rememberFocusId()
+        WithContextMenu(
+            focusId = focusId,
+            entries = persistentListOf(
+                ContextMenuActionEntry(
+                    Res.string.action_back.toStringHolder(),
+                    null,
+                    Action.Navigation.CloseDestination,
+                    keyboardShortcut = Key.C,
                 ),
-            ) { openContextMenu ->
-                // Cannot use TopNavigationIcon / IconButton for longpress actions :/
-                Icon(
-                    Icons.Default.Close,
-                    stringResource(Res.string.action_close),
-                    modifier = Modifier.keyFocusable(
-                        FocusRole.SHADOW_ITEM,
-                        id = focusId,
-                        actionProvider = actionProvider(
-                            primaryAction = InteractionAction.Invoke {
-                                destinationState?.closeScreen(keyHandler)
-                                true
-                            },
-                            secondaryAction = if (directLongpressAction) {
-                                InteractionAction.HandleAction(focusId, Action.Conversation.CloseConversationBypassingReadTracking)
-                            } else {
-                                openContextMenu
-                            },
-                        ),
-                    ).minimumInteractiveComponentSize().size(24.dp),
-                )
-            }
-        } else {
-            TopNavigationCloseOrNavigateToInboxIcon()
+                ContextMenuActionEntry(
+                    Res.string.action_close_unread.toStringHolder(),
+                    null,
+                    Action.Conversation.CloseConversationBypassingReadTracking,
+                    keyboardShortcut = Key.U,
+                ),
+            ),
+        ) { openContextMenu ->
+            // Cannot use TopNavigationIcon / IconButton for longpress actions :/
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                stringResource(Res.string.action_back),
+                modifier = Modifier.keyFocusable(
+                    FocusRole.SHADOW_ITEM,
+                    id = focusId,
+                    actionProvider = actionProvider(
+                        primaryAction = InteractionAction.Invoke {
+                            destinationState?.closeScreen(keyHandler)
+                            true
+                        },
+                        secondaryAction = if (directLongpressAction) {
+                            InteractionAction.HandleAction(focusId, Action.Conversation.CloseConversationBypassingReadTracking)
+                        } else {
+                            openContextMenu
+                        },
+                    ),
+                ).minimumInteractiveComponentSize().size(24.dp),
+            )
         }
+    } else {
+        TopNavigationCloseOrNavigateToInboxIcon(showBackArrow = true)
     }
 }

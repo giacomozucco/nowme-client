@@ -46,7 +46,7 @@ import chat.schildi.revenge.actions.orActionInapplicable
 import chat.schildi.revenge.actions.orActionValidationError
 import chat.schildi.revenge.actions.platformGetClipboardEntry
 import chat.schildi.revenge.actions.platformHasUserFacingFilePaths
-import chat.schildi.revenge.actions.platformOpenFile
+import chat.schildi.revenge.actions.openAttachment
 import chat.schildi.revenge.actions.platformPersistDownload
 import chat.schildi.revenge.actions.readClipboardAttachment
 import chat.schildi.revenge.actions.readClipboardFiles
@@ -3592,13 +3592,11 @@ class ConversationViewModel(
     fun downloadFileAndOpen(
         context: ActionContext,
         event: EventTimelineItem,
-    ) = context.downloadFile(event) { file ->
-        try {
-            platformOpenFile(context.platformContext, file, event.mediaMimetype())
-        } catch (t: Throwable) {
-            log.e("Failed to open file", t)
-            ActionResult.Failure(t.message ?: "Failed to open file")
-        }
+    ): ActionResult {
+        val source = event.mediaSource() ?: return ActionResult.Inapplicable
+        return context.openAttachment(
+            viewModelScope, sessionId, roomId, source, event.timestamp, event.mediaMimetype(), event.mediaFilename(),
+        )
     }
 
     private fun ActionContext.downloadFile(

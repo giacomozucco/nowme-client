@@ -1,5 +1,12 @@
 # Android builds
 
+## Chat navigation
+
+Open a chat from the list in a single pane. Tap the top-left back arrow and
+verify that the list returns. Reopen the chat with the keyboard dismissed and
+repeat with the system Back gesture. Both should return to the same list.
+When the list is visible alongside the chat, the arrow disappears.
+
 ## Build requirements
 
 - Common dependencies mentioned in [README.md](README.md)

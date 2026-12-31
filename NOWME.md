@@ -28,6 +28,20 @@ The fork is kept as close to upstream as possible, so that upstream merges stay 
     distributor (Google FCM + SpiritCroc's gateway) is removed, together with its "Force FCM
     distributor" setting.
 
+## Chat navigation and manual checks
+
+With the default key bindings and the inbox split enabled on Linux, open a chat
+with no menus, selections or details open.
+
+1. Narrow the window until the list disappears. Click the top-left back arrow
+   and verify that the list returns.
+2. Reopen the chat and widen the window until the list appears beside it.
+   Verify that the arrow disappears and no X replaces it.
+3. Press Esc with focus in the chat. Verify that the chat is deselected and
+   the list stays visible. Repeat in the narrow layout to return to the list.
+
+See [Android navigation checks](ANDROID.md#chat-navigation).
+
 ## Matrix Rust SDK fork
 
 The `matrix-rust-sdk` submodule points to our fork

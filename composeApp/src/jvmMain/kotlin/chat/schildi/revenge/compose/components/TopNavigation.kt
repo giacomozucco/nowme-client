@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Search
@@ -48,6 +49,7 @@ import chat.schildi.revenge.compose.search.SearchProvider
 import chat.schildi.revenge.platformWindowManager
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.Res
+import shire.res.generated.resources.action_back
 import shire.res.generated.resources.action_close
 import shire.res.generated.resources.action_open_inbox
 import shire.res.generated.resources.hint_search
@@ -101,7 +103,7 @@ fun TopNavigationIcon(
 }
 
 @Composable
-fun TopNavigationCloseOrNavigateToInboxIcon(modifier: Modifier = Modifier) {
+fun TopNavigationCloseOrNavigateToInboxIcon(modifier: Modifier = Modifier, showBackArrow: Boolean = false) {
     val destinationState = LocalDestinationState.current
     val keyHandler = LocalKeyboardActionHandler.current
     val showInboxIcon = when {
@@ -120,16 +122,16 @@ fun TopNavigationCloseOrNavigateToInboxIcon(modifier: Modifier = Modifier) {
     AnimatedContent(showInboxIcon) {
         if (it) {
             TopNavigationIcon(
-                Icons.Default.Inbox,
-                stringResource(Res.string.action_open_inbox),
+                if (showBackArrow) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Inbox,
+                stringResource(if (showBackArrow) Res.string.action_back else Res.string.action_open_inbox),
                 modifier,
             ) {
                 destinationState?.navigate(Destination.Inbox, NavigationPreference.REPLACE)
             }
         } else {
             TopNavigationIcon(
-                Icons.Default.Close,
-                stringResource(Res.string.action_close),
+                if (showBackArrow) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Close,
+                stringResource(if (showBackArrow) Res.string.action_back else Res.string.action_close),
                 modifier,
             ) {
                 destinationState?.closeScreen(keyHandler)

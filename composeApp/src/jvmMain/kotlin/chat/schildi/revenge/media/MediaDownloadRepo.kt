@@ -2,14 +2,19 @@ package chat.schildi.revenge.media
 
 import chat.schildi.revenge.UiState
 import co.touchlab.kermit.Logger
+import io.element.android.libraries.matrix.api.core.ProgressCallback
 import io.element.android.libraries.matrix.api.core.RoomId
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.media.MatrixMediaLoader
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.media.toFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -39,12 +44,14 @@ data class ScopedMediaKey(
 )
 
 private data class JobInfo(
-    val job: Job,
     val listeners: List<MediaDownloadResultListener>,
 )
 
 object MediaDownloadRepo {
     private val log = Logger.withTag("MediaDownloadRepo")
+
+    private val percentages = MutableStateFlow(emptyMap<ScopedMediaKey, Int>())
+    internal val downloadPercentages = percentages.asStateFlow()
 
     private val jobQueueLock = Mutex()
 
@@ -120,34 +127,28 @@ object MediaDownloadRepo {
             mediaSource.safeUrl,
             filename,
         )
-        if (file.exists()) {
-            listener.onDownloadResult(Result.success(file))
-            return@withContext
-        }
-        if (mediaLoader == null) {
-            listener.onDownloadResult(Result.failure(IOException("Client not ready")))
-            return@withContext
-        }
         val key = ScopedMediaKey(sessionId, mediaSource.safeUrl)
-        jobQueueLock.withLock {
-            if (file.exists()) {
-                listener.onDownloadResult(Result.success(file))
-                return@withContext
-            }
+        val immediate = jobQueueLock.withLock {
+            // A fallback copy may already have created the destination.
             val jobInfo = jobs[key]
-            if (jobInfo == null || jobInfo.job.isCancelled) {
+            if (jobInfo == null) {
+                if (file.exists()) return@withLock Result.success(file)
+                if (mediaLoader == null) return@withLock Result.failure<File>(IOException("Client not ready"))
                 jobs[key] = JobInfo(
-                    job = kickDownload(key, mediaLoader, mediaSource, mimeType, filename, file),
                     listeners = listOf(listener),
                 )
+                kickDownload(key, mediaLoader, mediaSource, mimeType, filename, file)
             } else {
                 jobs[key] = jobInfo.copy(
                     listeners = (jobInfo.listeners + listener).distinct(),
                 )
             }
+            null
         }
+        if (immediate != null) listener.onDownloadResult(immediate)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun CoroutineScope.kickDownload(
         key: ScopedMediaKey,
         mediaLoader: MatrixMediaLoader,
@@ -155,8 +156,9 @@ object MediaDownloadRepo {
         mimeType: String?,
         filename: String?,
         outFile: File,
-    ): Job {
-        return launch(Dispatchers.IO) {
+    ) {
+        // Always enter the cleanup block, even if the initiating view disappears before dispatch.
+        launch(Dispatchers.IO, start = CoroutineStart.ATOMIC) {
             var result: Result<File>
             var listeners: List<MediaDownloadResultListener>
             try {
@@ -164,6 +166,15 @@ object MediaDownloadRepo {
                     source = mediaSource,
                     mimeType = mimeType,
                     filename = filename,
+                    progressCallback = object : ProgressCallback {
+                        override fun onProgress(current: Long, total: Long) {
+                            if (current <= 0 || total <= 0) return
+                            val percent = (100.0 * current / total).toInt().coerceIn(0, 100)
+                            if (percentages.value[key] != percent) {
+                                percentages.update { it + (key to percent) }
+                            }
+                        }
+                    },
                     useCache = mimeType == null || mimeType.startsWith("image/"),
                 )
                 result = if (downloadResult.isFailure) {
@@ -196,9 +207,14 @@ object MediaDownloadRepo {
                         Result.failure(e)
                     }
                 }
+            } catch (e: Exception) {
+                result = Result.failure(e)
             } finally {
-                listeners = jobQueueLock.withLock {
-                    jobs.remove(key)?.listeners.orEmpty()
+                listeners = withContext(NonCancellable) {
+                    jobQueueLock.withLock {
+                        percentages.update { it - key }
+                        jobs.remove(key)?.listeners.orEmpty()
+                    }
                 }
             }
             listeners.forEach {
