@@ -15,4 +15,7 @@
     <string name="selection_confirm">Eliminare i messaggi selezionati (%1$d)?</string>
     <string name="selection_checked">Messaggio selezionato</string>
     <string name="selection_more">Azioni del messaggio</string>
+    <string name="action_retry_send">Riprova invio</string>
+    <string name="action_send_anyway">Invia comunque</string>
+    <string name="verification_accepted_hint">Ora premi "Start emoji verification" qui o sull’altro dispositivo</string>
 </resources>

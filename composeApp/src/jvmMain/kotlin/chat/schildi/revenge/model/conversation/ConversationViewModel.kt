@@ -1584,6 +1584,12 @@ class ConversationViewModel(
             permissions?.canSendMessages
         }
         if (canSend == false) return null
+        // NowMe: words typed into the reaction field are a reply, bridges reject them as reactions.
+        if (draft.type == DraftType.REACTION && draft.fullBodyCustomEmote == null &&
+            permissions?.canSendMessages != false && draft.textContent.text.toString().looksLikeReply()
+        ) {
+            return draft.copy(auxState = draft.auxState.copy(type = DraftType.TEXT))
+        }
         if (draft.isEmpty() && (!draft.type.canSendEmpty() || !scPreferencesStore.getCachedOrDefaultValue(ScPrefs.ALLOW_EMPTY_MESSAGE_SEND))) {
             log.w("Refuse to send blank message")
             return null
@@ -2530,7 +2536,23 @@ class ConversationViewModel(
 
     fun toggleSelection(event: EventTimelineItem) {
         val id = event.eventId ?: return
-        if (event.content is MessageContent) selection.update { it.toggleMessage(id, event) }
+        if (event.content is MessageContent) {
+            selection.update { it.toggleMessage(id, event) }
+            selectionAnchor = id
+        }
+    }
+
+    // NowMe: Shift+click selects everything between the last clicked message and this one.
+    private var selectionAnchor: EventId? = null
+
+    fun selectRange(event: EventTimelineItem) {
+        val id = event.eventId ?: return
+        val messages = activeTimelineState.value?.items.orEmpty()
+            .mapNotNull { (it as? MatrixTimelineItem.Event)?.event }
+            .filter { it.eventId != null && it.content is MessageContent }
+        val range = messages.map { it.eventId }.rangeBetween(selectionAnchor?.takeIf { it in selection.value }, id)
+            ?: return toggleSelection(event)
+        selection.update { old -> old + messages.slice(range).associateBy { requireNotNull(it.eventId) } }
     }
 
     fun clearSelection() {
@@ -3289,7 +3311,14 @@ class ConversationViewModel(
                             "sendRetry",
                             notifyProcessing = true
                         ) {
-                            sendHandle.retry().toActionResult()
+                            // NowMe: a plain retry fails forever when the recipient has an unverified device; retrying means send anyway.
+                            val unsigned = event.localSendState as? LocalEventSendState.Failed.VerifiedUserHasUnsignedDevice
+                            val room = joinedRoom.value
+                            if (unsigned != null && room != null) {
+                                room.ignoreDeviceTrustAndResend(unsigned.devices, sendHandle).toActionResult()
+                            } else {
+                                sendHandle.retry().toActionResult()
+                            }
                         }
                     }
 

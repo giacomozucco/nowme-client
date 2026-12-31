@@ -46,7 +46,7 @@ fun VideoMessage(
 ) {
     VideoMessage(
         eventId = eventId,
-        source = video.info?.thumbnailSource ?: video.source,
+        source = video.info?.thumbnailSource, // NowMe: the video file itself is not a preview
         blurhash = video.info?.blurhash,
         width = video.info?.width,
         height = video.info?.height,
@@ -63,7 +63,7 @@ fun VideoMessage(
 @Composable
 fun VideoMessage(
     eventId: EventId?,
-    source: MediaSource,
+    source: MediaSource?,
     blurhash: String? = null,
     width: Long? = null,
     height: Long? = null,
@@ -105,7 +105,7 @@ fun VideoMessage(
         )
         VideoMessageContent(
             eventId = eventId,
-            model = MediaRequestData(source, VideoThumbnailRequestKind),
+            model = source?.let { MediaRequestData(it, VideoThumbnailRequestKind) },
             blurhash = blurhash,
             width = width,
             height = height,
@@ -128,7 +128,7 @@ fun VideoMessage(
 @Composable
 fun ColumnScope.VideoMessageContent(
     eventId: EventId?,
-    model: Any,
+    model: Any?,
     blurhash: String? = null,
     width: Long? = null,
     height: Long? = null,
@@ -155,6 +155,7 @@ fun ColumnScope.VideoMessageContent(
         interactionState = interactionState,
         shape = shape,
         onCaptionTextLayout = onCaptionTextLayout,
+        retryButton = false, // NowMe: it sat under the play icon and caught the click that opens the video
     ) {
         VideoContentOverlay()
     }

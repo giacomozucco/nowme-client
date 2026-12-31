@@ -55,6 +55,7 @@ private fun SnoozeDialog(close: () -> Unit, save: (ZonedDateTime) -> Unit) {
     var input by remember { mutableStateOf(morning.plusDays(1).format(format)) }
     val parsed = runCatching {
         LocalDateTime.parse(input, format).atZone(now.zone)
+            .also { it.toInstant().toEpochMilli() } // NowMe: reject dates that overflow the stored timestamp
     }.getOrNull()?.takeIf { it.isAfter(ZonedDateTime.now()) && it.format(format) == input }
     AlertDialog(
         onDismissRequest = close,

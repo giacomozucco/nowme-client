@@ -1,14 +1,18 @@
 package chat.schildi.revenge.model
 
+import chat.schildi.revenge.GlobalActionsScope
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.RoomAlias
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.RoomIdOrAlias
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
 import io.element.android.libraries.matrix.api.room.BaseRoom
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 sealed interface PendingActionState {
     sealed interface Pending : PendingActionState
@@ -33,6 +37,10 @@ sealed interface PendingAction {
 }
 
 object PendingGlobalActions {
+    // The echo is only observed by an open conversation screen (ConversationViewModel), e.g. not after joining
+    // from the inbox: don't keep the action pending forever, it would block conflicting actions like leaving.
+    private val ECHO_TIMEOUT = 30.seconds
+
     private val pending = MutableStateFlow(emptyMap<PendingAction, PendingActionState>())
 
     fun onActionLaunched(action: PendingAction) {
@@ -48,6 +56,14 @@ object PendingGlobalActions {
             when {
                 success && action.requiresEcho -> it + (action to PendingActionState.AwaitingServerEcho)
                 else -> it - action
+            }
+        }
+        if (success && action.requiresEcho) {
+            GlobalActionsScope.launch {
+                delay(ECHO_TIMEOUT)
+                pending.update {
+                    if (it[action] == PendingActionState.AwaitingServerEcho) it - action else it
+                }
             }
         }
     }

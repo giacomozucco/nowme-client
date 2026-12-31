@@ -15,4 +15,7 @@
     <string name="selection_confirm">Delete selected messages (%1$d)?</string>
     <string name="selection_checked">Selected message</string>
     <string name="selection_more">Message actions</string>
+    <string name="action_retry_send">Retry sending</string>
+    <string name="action_send_anyway">Send anyway</string>
+    <string name="verification_accepted_hint">Now press "Start emoji verification" here or on the other device</string>
 </resources>

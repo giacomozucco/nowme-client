@@ -190,7 +190,14 @@ object MediaDownloadRepo {
                             } else {
                                 log.e("Failed to persist file in-place, resorting to copy")
                                 try {
-                                    Files.copy(it.toFile().toPath(), outFile.toPath())
+                                    // NowMe: only expose complete copies to the cache.
+                                    val temp = File.createTempFile("media-", ".part", outFile.parentFile)
+                                    try {
+                                        temp.outputStream().use { output -> Files.copy(it.toFile().toPath(), output) }
+                                        Files.move(temp.toPath(), outFile.toPath())
+                                    } finally {
+                                        temp.delete()
+                                    }
                                     true
                                 } catch (e: IOException) {
                                     exception = e

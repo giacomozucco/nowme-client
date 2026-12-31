@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.PublicOff
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.runtime.Composable
@@ -51,6 +52,7 @@ import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.room.MessageEventType
 import io.element.android.libraries.matrix.api.timeline.item.EventThreadInfo
 import io.element.android.libraries.matrix.api.timeline.item.event.EventTimelineItem
+import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageTypeWithAttachment
 import io.element.android.libraries.matrix.api.timeline.item.event.PollContent
@@ -75,6 +77,8 @@ import shire.res.generated.resources.action_mark_as_read_type_read_receipt_publi
 import shire.res.generated.resources.action_react
 import shire.res.generated.resources.action_redact
 import shire.res.generated.resources.action_reply
+import shire.res.generated.resources.action_retry_send
+import shire.res.generated.resources.action_send_anyway
 import shire.res.generated.resources.action_thread
 import shire.res.generated.resources.action_view_event_source
 import shire.res.generated.resources.action_view_reactions
@@ -103,6 +107,13 @@ fun EventTimelineItem.contextMenu(
     val usesKeyboard = LocalKeyboardActionHandler.current.keyboardPrimaryWithoutSettingOverride.collectAsState().value
     val threadRootId = (threadInfo() as? EventThreadInfo.ThreadResponse)?.threadRootId?.value ?: eventId?.value
     return listOfNotNull(
+        // NowMe: failed messages can be sent again from the menu.
+        ContextMenuActionEntry(
+            (if (localSendState is LocalEventSendState.Failed.VerifiedUserHasUnsignedDevice) Res.string.action_send_anyway else Res.string.action_retry_send)
+                .toStringHolder(),
+            rememberVectorPainter(Icons.Default.Refresh),
+            Action.Event.RetrySend,
+        ).takeIf { localSendState is LocalEventSendState.Failed && !selection },
         eventId?.takeUnless { selection }?.let { transcriptionEntry(sessionId, it.value, messageContent?.type) },
         spoken?.takeUnless { selection }?.let { item ->
             chat.schildi.revenge.compose.components.ContextMenuCallbackEntry(

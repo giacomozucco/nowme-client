@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -128,6 +129,7 @@ fun EventRow(
         Box(
             (if (desktopSpeech) Modifier.hoverable(hover) else Modifier)
                 // Desktop: Ctrl+click (Cmd+click on macOS) selects or deselects a message, like any desktop list.
+                // Shift+click extends the selection up to this message.
                 .pointerInput(selectable) {
                     if (!selectable) return@pointerInput
                     awaitPointerEventScope {
@@ -135,9 +137,9 @@ fun EventRow(
                             val e = awaitPointerEvent(PointerEventPass.Initial)
                             val mods = e.keyboardModifiers
                             if (e.type == PointerEventType.Press && e.buttons.isPrimaryPressed &&
-                                (mods.isCtrlPressed || mods.isMetaPressed)
+                                (mods.isCtrlPressed || mods.isMetaPressed || mods.isShiftPressed)
                             ) {
-                                viewModel.toggleSelection(event)
+                                if (mods.isShiftPressed) viewModel.selectRange(event) else viewModel.toggleSelection(event)
                                 e.changes.forEach { it.consume() }
                             }
                         }

@@ -89,6 +89,9 @@ internal suspend fun <T, R> List<T>.readInBatches(read: suspend (T) -> R): List<
         result
     }
 
+private fun ScopedRoomSummary.needsDismissalCheck(): Boolean =
+    !summary.info.isFavorite && (isImportant(true) || isImportant(false))
+
 // Poll the local SDK cache for changes from other devices, as for snoozes.
 internal fun Flow<List<ScopedRoomSummary>>.withDismissals(): Flow<List<ScopedRoomSummary>> = flow {
     val marks = mutableMapOf<ScopedRoomId, NormalMark?>()
@@ -105,22 +108,22 @@ internal fun Flow<List<ScopedRoomSummary>>.withDismissals(): Flow<List<ScopedRoo
     combine(this@withDismissals, ticks, pending) { rooms, tick, writes ->
         val refresh = tick != lastPoll
         lastPoll = tick
-        if (refresh) {
-            val keys = rooms.mapTo(mutableSetOf()) { it.key }
-            marks.keys.retainAll(keys)
-            checked.keys.retainAll(keys)
+        val relevant = rooms.mapNotNullTo(mutableSetOf()) { room ->
+            room.key.takeIf { room.needsDismissalCheck() || it in writes }
         }
+        marks.keys.retainAll(relevant)
+        checked.keys.retainAll(relevant)
         val priorWrites = lastWrites
         lastWrites = writes
-        val missing = rooms.mapNotNull { room ->
-            val key = room.key
-            key.takeIf { refresh || key !in marks || priorWrites[key] !== writes[key] }
+        val missing = relevant.filter { key ->
+            refresh || key !in marks || priorWrites[key] !== writes[key]
         }
         missing.readInBatches { key ->
             key to UiState.currentClientFor(key.sessionId)?.normalMark(key)
         }.forEach { (key, result) -> result?.onSuccess { marks[key] = it } }
         rooms.map { room ->
             val key = room.key
+            if (key !in relevant) return@map room
             val mark = marks[key] ?: return@map room
             val ts = room.summary.latestEventTimestamp
             if (ts != null && ts > mark.ts && mark.eventId != null && (checked[key]?.first != ts || (refresh && checked[key]?.second == mark.eventId))) {

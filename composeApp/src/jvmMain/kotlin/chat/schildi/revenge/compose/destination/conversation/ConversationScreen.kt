@@ -91,6 +91,7 @@ import chat.schildi.revenge.publishTitle
 import chat.schildi.revenge.viewModelKey
 import chat.schildi.theme.LocalMessageStyle
 import co.touchlab.kermit.Logger
+import io.element.android.libraries.matrix.api.core.EventId // NowMe
 import io.element.android.libraries.matrix.api.room.CreateTimelineParams
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
@@ -458,15 +459,16 @@ fun ConversationScreen(
                     ) {
                         LaunchedEffect(listState, renderedItems) {
                             snapshotFlow {
-                                listState.layoutInfo.visibleItemsInfo
-                                    .sortedBy { it.index }
-                                    .firstNotNullOfOrNull {
-                                        // Require bottom on screen
-                                        if (it.offset < 0)
-                                            null
-                                        else
-                                            (renderedItems.getOrNull(it.index)?.item as? MatrixTimelineItem.Event)?.eventId
-                                    }
+                                // NowMe: find the lowest eligible index without sorting on every scroll update.
+                                var bestIndex = Int.MAX_VALUE
+                                var seenId: EventId? = null
+                                for (info in listState.layoutInfo.visibleItemsInfo) {
+                                    if (info.offset < 0 || info.index >= bestIndex) continue
+                                    val event = renderedItems.getOrNull(info.index)?.item as? MatrixTimelineItem.Event
+                                    seenId = event?.eventId ?: continue
+                                    bestIndex = info.index
+                                }
+                                seenId
                             }.collect { eventId ->
                                 if (eventId != null) {
                                     viewModel.trackSeenMessage(eventId, renderedItems)

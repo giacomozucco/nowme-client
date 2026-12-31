@@ -74,8 +74,12 @@ internal class MatrixReport(private val http: OkHttpClient, private val session:
     fun send(text: String, files: List<File>) {
         val id = room()
         fun sendEvent(content: JsonObject) {
-            call("client", "v3", "rooms", id, "send", "m.room.message", UUID.randomUUID().toString(),
+            val response = call("client", "v3", "rooms", id, "send", "m.room.message", UUID.randomUUID().toString(), // NowMe
                 method = "PUT", body = content.body())
+            val eventId = response["event_id"] as? JsonPrimitive // NowMe
+            check(eventId != null && eventId.isString && eventId.content.isNotBlank()) { // NowMe
+                "Invio non confermato da Matrix (event_id mancante o non valido). Controlla la stanza NowMe bug prima di riprovare." // NowMe
+            } // NowMe
         }
         sendEvent(buildJsonObject {
             put("msgtype", "m.text")

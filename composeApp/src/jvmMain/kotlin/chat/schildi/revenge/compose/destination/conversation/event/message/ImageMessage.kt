@@ -165,7 +165,7 @@ fun ImageMessage(
 @Composable
 fun ColumnScope.ImageMessageContent(
     eventId: EventId?,
-    model: Any,
+    model: Any?,
     onPreviewError: () -> Unit = {},
     blurhash: String? = null,
     width: Long? = null,
@@ -179,6 +179,7 @@ fun ColumnScope.ImageMessageContent(
     shape: Shape = Dimens.Conversation.messageBubbleShape,
     onCaptionTextLayout: (TextLayoutResult?) -> Unit = {},
     allowShowMedia: Boolean = LocalMediaPolicy.current.shouldShow(eventId),
+    retryButton: Boolean = true,
     overlay: @Composable () -> Unit = {
         if (!allowShowMedia) {
             BlockedMediaOverlay()
@@ -215,7 +216,7 @@ fun ColumnScope.ImageMessageContent(
                 AsyncImagePainter.State.Empty,
                 is AsyncImagePainter.State.Loading,
                 is AsyncImagePainter.State.Error -> {
-                    if (allowShowMedia && state is AsyncImagePainter.State.Error) {
+                    if (retryButton && allowShowMedia && state is AsyncImagePainter.State.Error) {
                         androidx.compose.material3.Button(onClick = { painter.restart() }) {
                             androidx.compose.material3.Text(stringResource(Res.string.action_retry))
                         }

@@ -134,7 +134,7 @@ class SyncOrchestrator(
             val isNetworkAvailable = networkState //== NetworkStatus.Connected
 
             Timber.tag(tag).d("isAppActive=$isAppActive, isNetworkAvailable=$isNetworkAvailable")
-            if (syncState == SyncState.Running && !isAppActive) {
+            if (!isAppActive && (syncState == SyncState.Running || syncState == SyncState.Offline)) { // NowMe
                 SyncStateAction.StopSync
             } else if (syncState == SyncState.Idle && isAppActive && isNetworkAvailable) {
                 SyncStateAction.StartSync

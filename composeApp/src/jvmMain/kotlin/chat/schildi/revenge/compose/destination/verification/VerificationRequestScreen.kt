@@ -77,6 +77,7 @@ import shire.res.generated.resources.action_start_emoji_verification
 import shire.res.generated.resources.action_verification_match
 import shire.res.generated.resources.action_verification_mismatch
 import shire.res.generated.resources.verification_cancelled
+import shire.res.generated.resources.verification_accepted_hint
 import shire.res.generated.resources.verification_compare_decimals_match
 import shire.res.generated.resources.verification_compare_emoji_match
 import shire.res.generated.resources.verification_device_details_device_id
@@ -425,6 +426,7 @@ private fun VerificationAcceptedContent(
     viewModel: VerificationRequestViewModel,
 ) {
     VerificationMetadataInfo(request, viewModel)
+    VerificationStateText(stringResource(Res.string.verification_accepted_hint)) // NowMe
     VerificationButtonSection {
         VerificationButton(stringResource(Res.string.action_start_emoji_verification)) {
             viewModel.startSasVerification()
