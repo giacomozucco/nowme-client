@@ -1,6 +1,7 @@
 package chat.schildi.revenge
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import androidx.emoji2.text.EmojiCompat
 import ca.gosyer.appdirs.impl.attachAppDirs
 import chat.schildi.revenge.glue.AndroidSyncOrchestrationAppStateProvider
@@ -27,7 +28,9 @@ class RevengeApplication : Application() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        io.element.android.libraries.matrix.api.RecentRoomMemory.trims.tryEmit(Unit)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE) {
+            io.element.android.libraries.matrix.api.RecentRoomMemory.trims.tryEmit(level)
+        }
     }
 
     override fun onCreate() {

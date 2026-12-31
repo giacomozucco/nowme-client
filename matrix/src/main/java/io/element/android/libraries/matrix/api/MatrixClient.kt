@@ -61,7 +61,7 @@ import org.matrix.rustcomponents.sdk.RoomImagePackStateEvent
 import java.util.Optional
 
 object RecentRoomMemory {
-    val trims = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val trims = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 1)
 }
 
 /**
