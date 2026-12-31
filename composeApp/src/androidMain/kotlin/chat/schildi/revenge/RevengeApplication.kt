@@ -81,5 +81,6 @@ class RevengeApplication : Application() {
             AndroidNotifier.launchCreateNotificationChannelsLoop(initScope, this@RevengeApplication)
         }
         AndroidPushRegistrationHandler.launch()
+        InboxWidget.start(this) // NowMe
     }
 }

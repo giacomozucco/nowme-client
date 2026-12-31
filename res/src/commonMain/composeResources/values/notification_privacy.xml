@@ -1,0 +1,5 @@
+<!-- NowMe: notification privacy -->
+<resources>
+    <string name="pref_hide_notification_text">Hide message text in notifications</string>
+    <string name="notification_hidden_message">New message</string>
+</resources>

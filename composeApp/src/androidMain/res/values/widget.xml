@@ -1,0 +1,9 @@
+<resources>
+    <dimen name="widget_radius">16dp</dimen>
+    <string name="widget_inbox">NowMe · Chat</string>
+    <string name="widget_empty">No recent chats</string>
+    <string name="widget_event">Chat activity</string>
+    <color name="widget_background">#FAF8FF</color>
+    <color name="widget_text">#201C28</color>
+    <color name="widget_accent">#6342AC</color>
+</resources>

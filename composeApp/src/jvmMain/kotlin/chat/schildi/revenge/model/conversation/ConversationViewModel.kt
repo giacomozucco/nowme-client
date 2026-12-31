@@ -1,6 +1,5 @@
 package chat.schildi.revenge.model.conversation
 
-import chat.schildi.revenge.model.ForwardBatch
 import androidx.compose.foundation.text.input.insert
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextRange
@@ -77,30 +76,26 @@ import chat.schildi.revenge.model.DraftStateWrapper
 import chat.schildi.revenge.model.DraftType
 import chat.schildi.revenge.model.DraftValue
 import chat.schildi.revenge.model.ImagePackProvider
-import chat.schildi.revenge.model.IncomingShare
 import chat.schildi.revenge.model.LoadCheckPoint
 import chat.schildi.revenge.model.LoadStateHolder
 import chat.schildi.revenge.model.MutualRoomsProvider
 import chat.schildi.revenge.model.PendingAction
 import chat.schildi.revenge.model.PendingActionState
 import chat.schildi.revenge.model.PendingGlobalActions
-import chat.schildi.revenge.model.PendingShare
 import chat.schildi.revenge.model.RevengeRoomListDataSource
 import chat.schildi.revenge.model.RoomActionProvider
 import chat.schildi.revenge.model.RoomFeatures.allowRoomMentions
 import chat.schildi.revenge.model.RoomFeatures.toSupportedMarkdownFeatures
-import chat.schildi.revenge.model.SharedFile
 import chat.schildi.revenge.model.ShowMediaPolicy
 import chat.schildi.revenge.model.UserActionProvider
 import chat.schildi.revenge.model.asCheckpointLoadedOrPending
 import chat.schildi.revenge.model.buildAttachmentForFile
-import chat.schildi.revenge.model.buildRemoteAttachmentForMessage
 import chat.schildi.revenge.model.canSendEmpty
 import chat.schildi.revenge.model.fileOrNull
 import chat.schildi.revenge.model.getCurrentCompletionEntity
 import chat.schildi.revenge.model.intentionalMentions
+import io.element.android.libraries.matrix.impl.timeline.RustTimeline
 import chat.schildi.revenge.model.isForwardable
-import chat.schildi.revenge.model.mediaShape
 import chat.schildi.revenge.model.platformOnMessageSent
 import chat.schildi.revenge.model.sendsNewTimelineMessage
 import chat.schildi.revenge.model.shouldApplyMediaPolicy
@@ -689,6 +684,8 @@ class ConversationViewModel(
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     override fun onCleared() {
+        // NowMe: a running send releases its own snapshots after cancellation.
+        if (forwarding.value?.busy != true) forwardDelivery?.close()
         trace.finish()
         if (shouldSendTypingIndicators.value) {
             val room = joinedRoom.value
@@ -2559,11 +2556,62 @@ class ConversationViewModel(
         selection.value = emptyMap()
     }
 
+    // NowMe: retain the selection and the native message snapshots across retries.
+    internal val forwarding = MutableStateFlow<ForwardState?>(null)
+    private var forwardDelivery: ForwardDelivery? = null
+
     fun forwardSelection(messages: List<EventTimelineItem>) {
-        val batch = ForwardBatch(sessionId, roomId, messages.map { requireNotNull(it.eventId) })
-        IncomingShare.set(PendingShare(null, null, batch))
-        clearSelection()
-        UiState.openWindow(Destination.Inbox, false)
+        val ids = messages.chronological { it.timestamp }.mapNotNull { it.eventId }.distinct()
+        if (ids.isNotEmpty()) forwarding.compareAndSet(null, ForwardState(ids))
+    }
+
+    internal fun dismissForward() {
+        if (forwarding.value?.busy == true) return
+        forwardDelivery?.close()
+        forwardDelivery = null
+        forwarding.value = null
+    }
+
+    internal fun sendForward(targets: List<ForwardTarget>) {
+        val previous = forwarding.value ?: return
+        if (previous.busy || targets.isEmpty() || (previous.targets.isNotEmpty() && previous.failed.isEmpty())) return
+        val state = previous.copy(targets = previous.targets.ifEmpty { targets }, busy = true)
+        if (!forwarding.compareAndSet(previous, state)) return
+        val delivery = forwardDelivery ?: ForwardDelivery(state.targets, state.ids.size).also { forwardDelivery = it }
+        viewModelScope.launch {
+            val result = try {
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    delivery.send(state, timelineFilterSettings.value, ::readForward)
+                }
+            } catch (e: CancellationException) {
+                delivery.close()
+                throw e
+            }
+            if (!result.unreadable) clearSelection()
+            if (result.failed.isEmpty()) {
+                delivery.close()
+                forwardDelivery = null
+            }
+            forwarding.value = result
+        }
+    }
+
+    private suspend fun readForward(id: EventId): RustTimeline.ForwardContent {
+        val room = checkNotNull(joinedRoom.value)
+        val timeline = activeTimeline.value as? RustTimeline
+        try {
+            if (timeline != null) return timeline.snapshotForForward(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The selection can outlive the loaded window.
+        }
+        return checkNotNull(kotlinx.coroutines.withTimeoutOrNull(15000L) {
+            room.createTimeline(CreateTimelineParams.Focused(id), ScTimelineFilterSettings.IncludeAll).getOrThrow().use { focused ->
+                focused.timelineItems.first { items -> items.any { (it as? MatrixTimelineItem.Event)?.eventId == id } }
+                (focused as RustTimeline).snapshotForForward(id)
+            }
+        })
     }
 
     internal val deletion = MutableStateFlow<List<EventTimelineItem>>(emptyList())
@@ -2935,42 +2983,9 @@ class ConversationViewModel(
                     } ?: ActionResult.Inapplicable
 
                     Action.Event.ForwardMessage -> {
-                        val content = event.content as? MessageContent ?: return@run ActionResult.Inapplicable
-                        // Preserve voice markers and audio details via the SDK message forwarder.
-                        if (content.type.mediaShape().voice) {
-                            event.eventId ?: return@run ActionResult.Inapplicable
-                            forwardSelection(listOf(event))
-                            return@run ActionResult.Success()
-                        }
-                        val share = when (val type = content.type) {
-                            is TextLikeMessageType -> PendingShare(
-                                textContent = formattedBodyToComposerContent(
-                                    body = type.body,
-                                    formattedBody = type.formatted,
-                                    hasRoomMention = content.isRoomMention == true,
-                                ),
-                                file = null,
-                            )
-                            is MessageTypeWithAttachment -> {
-                                // Cannot forward local attachments before sent, as we'll want to re-use the mxc
-                                event.eventId ?: return@run ActionResult.Inapplicable
-                                buildRemoteAttachmentForMessage(type)?.let { attachment ->
-                                    PendingShare(
-                                        textContent = type.caption?.takeIf { it.isNotBlank() }?.let { caption ->
-                                            formattedBodyToComposerContent(
-                                                body = caption,
-                                                formattedBody = type.formattedCaption,
-                                                hasRoomMention = content.isRoomMention == true,
-                                            )
-                                        },
-                                        file = SharedFile.Remote(attachment, sessionId),
-                                    )
-                                } ?: return@run ActionResult.Inapplicable
-                            }
-                            else -> return@run ActionResult.Inapplicable
-                        }
-                        IncomingShare.set(share)
-                        UiState.openWindow(Destination.Inbox, false)
+                        // NowMe: same picker for single messages and selections.
+                        if (event.eventId == null) return@run ActionResult.Inapplicable
+                        forwardSelection(listOf(event))
                         ActionResult.Success()
                     }
 

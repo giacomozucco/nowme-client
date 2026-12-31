@@ -1,0 +1,251 @@
+package chat.schildi.revenge
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.*
+import android.os.Build
+import android.os.Bundle
+import android.text.format.DateFormat
+import android.util.LruCache
+import android.view.View
+import android.widget.RemoteViews
+import chat.schildi.lib.preferences.ScPrefs
+import chat.schildi.revenge.compose.R
+import chat.schildi.revenge.model.RevengeRoomListDataSource
+import chat.schildi.revenge.model.ScopedRoomSummary
+import chat.schildi.revenge.notification.AndroidNotifier
+import chat.schildi.revenge.preferences.RevengePrefs
+import io.element.android.libraries.matrix.api.media.MediaSource
+import io.element.android.libraries.matrix.api.roomlist.LatestEventValue
+import io.element.android.libraries.matrix.api.timeline.item.event.*
+import java.util.Date
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.withPermit
+import org.jetbrains.compose.resources.getString
+import shire.res.generated.resources.Res
+import shire.res.generated.resources.message_placeholder_audio_message
+import shire.res.generated.resources.message_placeholder_file
+import shire.res.generated.resources.message_placeholder_image
+import shire.res.generated.resources.message_placeholder_video
+import shire.res.generated.resources.message_placeholder_voice_message
+
+class InboxWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = start(context)
+
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
+        start(context)
+
+    override fun onDisabled(context: Context) {
+        observer?.cancel()
+        observer = null
+    }
+
+    companion object {
+        private var observer: Job? = null
+        private val refresh = MutableStateFlow(0L)
+        private const val SIZE = 80
+        private val avatars = LruCache<String, Bitmap>(64)
+        private val retryAfter = LruCache<String, Long>(64)
+        private val downloads = kotlinx.coroutines.sync.Semaphore(4)
+
+        fun start(context: Context) {
+            val app = context.applicationContext
+            val manager = AppWidgetManager.getInstance(app) ?: return
+            val provider = ComponentName(app, InboxWidget::class.java)
+            if (manager.getAppWidgetIds(provider).isEmpty()) return
+            if (observer?.isActive == true) {
+                refresh.update { it + 1 }
+                return
+            }
+            observer = CoroutineScope(Dispatchers.Default).launch {
+                val recent = RevengeRoomListDataSource.allRooms.conflate().transform {
+                    emit(it)
+                    if (it.isNotEmpty()) delay(30_000)
+                }
+                val hiddenAccounts = UiState.appStateStore.config.map { config ->
+                    config?.let { it.lastInboxState?.hiddenAccounts.orEmpty() }
+                }.distinctUntilChanged()
+                val privacy = RevengePrefs.settingFlow(ScPrefs.HIDE_NOTIFICATION_TEXT)
+                var loaded = false
+                combine(recent, hiddenAccounts, privacy, refresh) { rooms, hidden, hideText, _ ->
+                    // Preserve the launcher's last snapshot during initial sync.
+                    if (hidden == null || (!loaded && rooms.isEmpty())) return@combine null
+                    loaded = true
+                    rooms.asSequence().filter {
+                        it.sessionId.value !in hidden && !it.summary.info.isSpace && !it.summary.info.isLowPriority
+                    }.take(25).toList() to hideText
+                }.filterNotNull().collectLatest { (rooms, hideText) ->
+                    val missing = mutableMapOf<String, ScopedRoomSummary>()
+                    suspend fun update() {
+                        manager.getAppWidgetIds(provider).forEach { id ->
+                            try {
+                                render(app, manager, id, rooms, hideText, missing)
+                            } catch (error: RuntimeException) {
+                                if (error is CancellationException) throw error
+                                android.util.Log.w("InboxWidget", "Unable to update widget", error)
+                            }
+                        }
+                    }
+                    update()
+                    if (missing.isNotEmpty()) {
+                        coroutineScope {
+                            missing.forEach { (key, room) ->
+                                launch {
+                                    downloads.withPermit {
+                                        val url = room.summary.info.avatarUrl ?: return@withPermit
+                                        val bitmap = runCatching {
+                                            AndroidNotifier.loadMediaBitmap(room.sessionId, MediaSource(url), SIZE)
+                                        }.getOrNull()
+                                        ensureActive()
+                                        if (bitmap != null) {
+                                            avatars.put(key, circle(bitmap, ""))
+                                        } else {
+                                            retryAfter.put(key, android.os.SystemClock.elapsedRealtime() + 300_000)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        update()
+                    }
+                }
+            }
+        }
+
+        private suspend fun render(
+            app: Context,
+            manager: AppWidgetManager,
+            id: Int,
+            rooms: List<ScopedRoomSummary>,
+            hideText: Boolean,
+            missing: MutableMap<String, ScopedRoomSummary>,
+        ) {
+            val landscape = app.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val height = manager.getAppWidgetOptions(id).getInt(
+                if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,
+                180
+            )
+            val views = RemoteViews(app.packageName, R.layout.widget_inbox)
+            views.setOnClickPendingIntent(R.id.widget_title, app.open(Destination.Inbox))
+            views.setViewVisibility(R.id.widget_empty, if (rooms.isEmpty()) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_rows, if (rooms.isEmpty()) View.GONE else View.VISIBLE)
+            if (Build.VERSION.SDK_INT >= 31) {
+                val items = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1)
+                rooms.forEachIndexed { index, room ->
+                    val row = row(app, room, hideText, missing)
+                    val fill = Intent().putExtra(MainActivity.EXTRA_DESTINATION, room.destination().serializedToString())
+                    row.setOnClickFillInIntent(R.id.widget_chat, fill)
+                    items.addItem(index.toLong(), row)
+                }
+                val template = app.widgetIntent().setAction("${app.packageName}.widget.chats")
+                views.setPendingIntentTemplate(R.id.widget_rows,
+                    PendingIntent.getActivity(app, id, template, PendingIntent.FLAG_MUTABLE))
+                views.setRemoteAdapter(R.id.widget_rows, items.build())
+            } else {
+                views.removeAllViews(R.id.widget_rows)
+                rooms.take(((height - 44) / 56).coerceAtLeast(1)).forEach { room ->
+                    val row = row(app, room, hideText, missing)
+                    row.setOnClickPendingIntent(R.id.widget_chat, app.open(room.destination()))
+                    views.addView(R.id.widget_rows, row)
+                }
+            }
+            manager.updateAppWidget(id, views)
+        }
+
+        private fun ScopedRoomSummary.destination() = Destination.Conversation(sessionId, summary.roomId)
+
+        private suspend fun row(
+            app: Context,
+            room: ScopedRoomSummary,
+            hideText: Boolean,
+            missing: MutableMap<String, ScopedRoomSummary>,
+        ): RemoteViews {
+            val info = room.summary.info
+            val name = (info.privateRoomName ?: info.name ?: room.summary.roomId.value).take(120).ifBlank { "?" }
+            val count = maxOf(info.unreadCount, info.numUnreadMessages, info.notificationCount)
+            val avatar = info.avatarUrl?.let { url ->
+                val key = "${room.sessionId.value}|$url"
+                avatars.get(key).also {
+                    if (it == null && android.os.SystemClock.elapsedRealtime() >= (retryAfter.get(key) ?: 0L)) {
+                        missing[key] = room
+                    }
+                }
+            } ?: avatars.get("initial:$name") ?: circle(null, name).also { avatars.put("initial:$name", it) }
+            return RemoteViews(app.packageName, R.layout.widget_chat).apply {
+                setImageViewBitmap(R.id.widget_avatar, avatar)
+                setTextViewText(R.id.widget_name, name)
+                setTextViewText(R.id.widget_status, room.activityTime?.let { DateFormat.getTimeFormat(app).format(Date(it)) })
+                setViewVisibility(R.id.widget_badge, if (count > 0 || info.isMarkedUnread) View.VISIBLE else View.GONE)
+                setTextViewText(R.id.widget_badge, if (count > 0) count.toString() else "")
+                setViewVisibility(R.id.widget_preview, if (hideText) View.GONE else View.VISIBLE)
+                setTextViewText(R.id.widget_preview, if (hideText) "" else preview(app, room).take(160))
+            }
+        }
+
+        private suspend fun preview(app: Context, room: ScopedRoomSummary): String {
+            room.draftPreview?.let { return it }
+            val (event, profile) = when (val latest = room.summary.latestEvent) {
+                is LatestEventValue.Remote -> latest.content to latest.senderProfile
+                is LatestEventValue.Local -> latest.content to latest.senderProfile
+                else -> return app.getString(R.string.widget_event)
+            }
+            val message = event as? MessageContent
+            val text = when (message?.type) {
+                is ImageMessageType -> getString(Res.string.message_placeholder_image)
+                is VideoMessageType -> getString(Res.string.message_placeholder_video)
+                is VoiceMessageType -> getString(Res.string.message_placeholder_voice_message)
+                is AudioMessageType -> getString(Res.string.message_placeholder_audio_message)
+                is FileMessageType -> getString(Res.string.message_placeholder_file)
+                else -> message?.body ?: app.getString(R.string.widget_event)
+            }
+            val sender = (profile as? ProfileDetails.Ready)?.displayName
+            val info = room.summary.info
+            val direct = info.isDm || (info.isDirect && info.activeMembersCount <= 2)
+            return if (!direct && !sender.isNullOrBlank()) "$sender: $text" else text
+        }
+
+        private fun circle(source: Bitmap?, name: String): Bitmap {
+            val result = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(result)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            val radius = SIZE / 2f
+            if (source != null) {
+                val scale = SIZE.toFloat() / minOf(source.width, source.height)
+                paint.shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                    setLocalMatrix(Matrix().apply {
+                        setScale(scale, scale)
+                        postTranslate(radius - source.width * scale / 2, radius - source.height * scale / 2)
+                    })
+                }
+            } else {
+                paint.color = Color.HSVToColor(floatArrayOf((name.hashCode() and 0xffff) % 360f, .65f, .65f))
+            }
+            canvas.drawCircle(radius, radius, radius, paint)
+            if (source == null) {
+                paint.color = Color.WHITE
+                paint.textAlign = Paint.Align.CENTER
+                paint.textSize = radius
+                val initial = name.take(Character.charCount(name.codePointAt(0)))
+                canvas.drawText(initial, radius, radius - (paint.ascent() + paint.descent()) / 2, paint)
+            }
+            return result
+        }
+
+        private fun Context.widgetIntent() = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+        private fun Context.open(destination: Destination): PendingIntent {
+            val target = destination.serializedToString()
+            val intent = widgetIntent()
+                .setAction("$packageName.widget.$target")
+                .putExtra(MainActivity.EXTRA_DESTINATION, target)
+            return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        }
+    }
+}

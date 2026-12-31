@@ -1,6 +1,13 @@
 <resources>
-    <string name="selection_failed">Inoltro fallito. Scegli una stanza dello stesso account e controlla la chat prima di riprovare.</string>
-    <string name="selection_pending">Tocca una stanza dello stesso account per inviare %1$d messaggi</string>
+    <!-- NowMe -->
+    <string name="forward_title">Inoltra a</string>
+    <string name="forward_send">Invia (%1$d)</string>
+    <string name="forward_success">Inoltrato a %1$s</string>
+    <string name="forward_error">Inoltro non riuscito a %1$s. Controlla i permessi e la connessione.</string>
+    <string name="forward_unavailable">Inoltro non riuscito a %1$s. Un messaggio non è disponibile o non è supportato.</string>
+    <string name="forward_retry">Riprova</string>
+    <string name="forward_close">Chiudi</string>
+    <string name="forward_empty">Nessuna chat trovata</string>
     <string name="selection_result">Eliminati per tutti %1$s, nascosti %2$s, errori %3$s</string>
     <string name="delete_everyone">Elimina per tutti</string>
     <string name="delete_me">Elimina solo per me</string>

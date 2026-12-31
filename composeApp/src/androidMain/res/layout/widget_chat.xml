@@ -1,0 +1,28 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_chat" android:gravity="center_vertical"
+    android:layout_width="match_parent" android:layout_height="56dp"
+    android:paddingHorizontal="12dp">
+    <ImageView android:id="@+id/widget_avatar" android:layout_marginEnd="8dp"
+        android:layout_width="36dp" android:layout_height="36dp" />
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="wrap_content" android:orientation="vertical">
+        <TextView android:id="@+id/widget_name"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:singleLine="true" android:ellipsize="end" android:textStyle="bold"
+            android:textColor="@color/widget_text" android:textSize="15sp" />
+        <TextView android:id="@+id/widget_preview"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:singleLine="true" android:ellipsize="end" android:alpha="0.75"
+            android:textColor="@color/widget_text" android:textSize="13sp" />
+    </LinearLayout>
+    <LinearLayout android:orientation="vertical" android:gravity="end"
+        android:layout_marginStart="6dp" android:layout_width="wrap_content" android:layout_height="wrap_content">
+        <TextView android:id="@+id/widget_status"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="@color/widget_accent" android:textSize="12sp" />
+        <TextView android:id="@+id/widget_badge" android:background="@drawable/widget_badge"
+            android:layout_width="wrap_content" android:minWidth="18dp" android:layout_height="18dp"
+            android:paddingHorizontal="4dp" android:gravity="center"
+            android:textColor="@color/widget_background" android:textSize="11sp" />
+    </LinearLayout>
+</LinearLayout>

@@ -658,6 +658,28 @@ class RustTimeline(
         }
     }
 
+    // NowMe: snapshot once, then enqueue on the destination account's own timeline.
+    class ForwardContent internal constructor(
+        internal val value: org.matrix.rustcomponents.sdk.RoomMessageEventContentWithoutRelation
+    ) : AutoCloseable {
+        override fun close() = value.close()
+    }
+
+    suspend fun snapshotForForward(id: EventId): ForwardContent =
+        inner.getEventTimelineItemByEventId(id.value).use { item ->
+            val content = item.content as org.matrix.rustcomponents.sdk.TimelineItemContent.MsgLike
+            val message = content.content.kind as org.matrix.rustcomponents.sdk.MsgLikeKind.Message
+            org.matrix.rustcomponents.sdk.contentWithoutRelationFromMessage(
+                message.content.copy(perMessageProfile = null, mentions = null)
+            ).use {
+                ForwardContent(it.withMentions(emptyList<IntentionalMention>().mapMentions()))
+            }
+        }
+
+    suspend fun sendForward(content: ForwardContent) {
+        inner.send(content.value)
+    }
+
     override suspend fun forwardEvents(eventIds: List<EventId>, roomIds: List<RoomId>): Result<Unit> = withContext(dispatcher) {
         runCatchingExceptions {
             roomContentForwarder.forward(fromTimeline = inner, eventIds = eventIds, toRoomIds = roomIds)

@@ -44,11 +44,22 @@ fun SearchBar(
         handler.clearSearch()
         focusManager.clearFocus()
     }
+    SearchInput(
+        searchValue, { handler.onSearchType(it, searchProvider, searchFocusContainer) },
+        modifier.onFocusChanged { isFocused.value = it.isFocused }.keyFocusable(role = FocusRole.SEARCH_BAR),
+        showClearButton, { handler.clearSearch() }, { handler.onSearchEnter(searchProvider, searchFocusContainer) }
+    )
+}
+
+// NowMe: a dialog can keep a local query without changing global keyboard mode.
+@Composable
+internal fun SearchInput(
+    searchValue: String, onChange: (String) -> Unit, modifier: Modifier,
+    showClearButton: Boolean, clear: () -> Unit, enter: () -> Unit,
+) {
     TextField(
         value = searchValue,
-        onValueChange = {
-            handler.onSearchType(it, searchProvider, searchFocusContainer)
-        },
+        onValueChange = onChange,
         label = {
             Text(
                 stringResource(Res.string.hint_search),
@@ -57,15 +68,9 @@ fun SearchBar(
         },
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .onFocusChanged {
-                isFocused.value = it.isFocused
-            }
-            .keyFocusable(role = FocusRole.SEARCH_BAR),
+            .background(MaterialTheme.colorScheme.surface),
         singleLine = true,
-        keyboardActions = KeyboardActions {
-            handler.onSearchEnter(searchProvider, searchFocusContainer)
-        },
+        keyboardActions = KeyboardActions { enter() },
         colors = TextFieldDefaults.colors().copy(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -75,7 +80,7 @@ fun SearchBar(
                 Icons.Default.Clear,
                 stringResource(Res.string.action_clear_search)
             ) {
-                handler.clearSearch()
+                clear()
             }
         }} else null,
     )

@@ -1,0 +1,5 @@
+<resources>
+    <string name="widget_inbox">NowMe · Chat</string>
+    <string name="widget_empty">Nessuna chat recente</string>
+    <string name="widget_event">Attività della chat</string>
+</resources>

@@ -115,7 +115,17 @@ fun InboxScreen(
     publishTitle(viewModel)
 
     // Filters that should reset list state
-    val searchQuery = LocalKeyboardActionHandler.current.searchQueryForDestination(viewModel)
+    // NowMe: make the destination searchable for external shares too.
+    val shareHandler = LocalKeyboardActionHandler.current
+    val pendingShare = IncomingShare.share.collectAsState().value
+    LaunchedEffect(pendingShare) {
+        if (pendingShare != null) {
+            shareHandler.onSearchType("", viewModel, null)
+            androidx.compose.runtime.withFrameNanos { }
+            shareHandler.focusByRole(chat.schildi.revenge.actions.FocusRole.SEARCH_BAR)
+        }
+    }
+    val searchQuery = shareHandler.searchQueryForDestination(viewModel)
     val accounts = viewModel.accounts.collectAsState().value
     val accountsSorted = viewModel.accountsSorted.collectAsState().value
     val selectorAccounts = accountsSorted?.takeIf { it.size > 1 || it.singleOrNull()?.hasSyncProblem() == true }
@@ -337,7 +347,7 @@ fun InboxScreen(
                             }
                         }
 
-                        val incomingShare = IncomingShare.share.collectAsState(null).value
+                        val incomingShare = pendingShare
                         if (incomingShare != null) {
                             Box(
                                 Modifier.fillMaxWidth().align(Alignment.TopCenter),

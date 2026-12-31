@@ -109,6 +109,7 @@ import shire.res.generated.resources.pref_notification_action_primary_title
 import shire.res.generated.resources.pref_notification_action_secondary_title
 import shire.res.generated.resources.pref_notification_only_alert_once_summary
 import shire.res.generated.resources.pref_notification_only_alert_once_title
+import shire.res.generated.resources.pref_hide_notification_text
 import shire.res.generated.resources.pref_prefer_dual_pane_inbox_summary
 import shire.res.generated.resources.pref_prefer_dual_pane_inbox_title
 import shire.res.generated.resources.pref_preferred_message_format_summary
@@ -289,6 +290,8 @@ object ScPrefs {
     // Notifications
     val DESKTOP_NOTIFICATIONS = ScBoolPref("DESKTOP_NOTIFICATIONS", true, Res.string.pref_desktop_notifications_title, Res.string.pref_desktop_notifications_summary, supportedOnPlatform = scPrefPlatformSupport.desktopNotifications)
     val PUSH_NOTIFICATIONS = ScBoolPref("PUSH_NOTIFICATIONS", true, Res.string.pref_push_notifications_title, Res.string.pref_push_notifications_summary, supportedOnPlatform = scPrefPlatformSupport.pushNotifications)
+    // NowMe: also applies to Android Auto.
+    val HIDE_NOTIFICATION_TEXT = ScBoolPref("HIDE_NOTIFICATION_TEXT", false, Res.string.pref_hide_notification_text, supportedOnPlatform = scPrefPlatformSupport.androidOnly)
     val NOTIFICATION_ONLY_ALERT_ONCE = ScBoolPref("NOTIFICATION_ONLY_ALERT_ONCE", false, Res.string.pref_notification_only_alert_once_title, Res.string.pref_notification_only_alert_once_summary, supportedOnPlatform = scPrefPlatformSupport.androidOnly)
     enum class NotificationAction {
         NONE,
@@ -684,6 +687,7 @@ object ScPrefs {
             DESKTOP_NOTIFICATIONS,
             PUSH_NOTIFICATIONS,
             // NowMe: FORCE_FCM_DISTRIBUTOR hidden, there is no embedded FCM distributor.
+            HIDE_NOTIFICATION_TEXT,
             NOTIFICATION_ONLY_ALERT_ONCE,
             PUSH_HISTORY,
             ScPrefCategory("NOTIFICATION_ACTIONS", Res.string.pref_category_notification_actions, null, listOf(

@@ -8,6 +8,16 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/android_app_title_full"
         android:theme="@style/Theme.Schildi">
+        <!-- NowMe -->
+        <receiver android:name="chat.schildi.revenge.InboxWidget" android:exported="false" android:label="@string/widget_inbox">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/inbox_widget" />
+        </receiver>
+        <!-- NowMe: Android Auto messaging -->
+        <meta-data android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -1,0 +1,4 @@
+<!-- NowMe: Android Auto messaging via notifications. -->
+<automotiveApp>
+    <uses name="notification" />
+</automotiveApp>

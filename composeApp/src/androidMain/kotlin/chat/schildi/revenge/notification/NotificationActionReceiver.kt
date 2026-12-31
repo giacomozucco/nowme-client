@@ -3,6 +3,10 @@ package chat.schildi.revenge.notification
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.core.app.RemoteInput
+import org.jetbrains.compose.resources.getString
+import shire.res.generated.resources.Res
+import shire.res.generated.resources.hint_send_error
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.RevengeAppGraph
 import chat.schildi.revenge.ScCoroutines
@@ -21,6 +25,39 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val roomId = intent.getStringExtra(AndroidNotifier.EXTRA_ROOM_ID) ?: return
         val eventId = intent.getStringExtra(AndroidNotifier.EXTRA_EVENT_ID) ?: return
         val actionName = intent.getStringExtra(AndroidNotifier.EXTRA_ACTION)
+        // NowMe: route dictated text through the notification's Matrix session only.
+        if (actionName == AndroidNotifier.REPLY && intent.action == AndroidNotifier.REPLY) {
+            val text = RemoteInput.getResultsFromIntent(intent)
+                ?.getCharSequence(AndroidNotifier.REPLY)?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return AndroidNotifier.refreshAfterReply(sessionId, roomId, eventId)
+            val pending = goAsync()
+            actionScope.launch {
+                try {
+                    val session = SessionId(sessionId)
+                    val room = RoomId(roomId)
+                    runCatching {
+                        val client = RevengeAppGraph.sessionCache.getOrRestore(session).getOrThrow()
+                        checkNotNull(client.getJoinedRoom(room)).use {
+                            it.liveTimeline.sendMessage(text, null, emptyList(), asPlainText = true).getOrThrow()
+                        }
+                    }.onSuccess {
+                        if (!AndroidNotifier.maybeAutoDismiss(sessionId, roomId, listOf(eventId))) {
+                            AndroidNotifier.refreshAfterReply(sessionId, roomId, eventId)
+                        }
+                    }.onFailure {
+                        AndroidNotifier.refreshAfterReply(sessionId, roomId, eventId)
+                        AndroidNotifier.notify(
+                            NotificationId.AppMessage("reply_error_" + AndroidNotifier.conversationShortcutId(session, room)),
+                            context.applicationInfo.loadLabel(context.packageManager).toString(),
+                            getString(Res.string.hint_send_error),
+                            null,
+                        )
+                    }
+                } finally {
+                    pending.finish()
+                }
+            }
+            return
+        }
         val action = actionName?.let { tryOrNull { ScPrefs.NotificationAction.valueOf(it) } }
         if (action == null) {
             log.e("Invalid notification action: $actionName")

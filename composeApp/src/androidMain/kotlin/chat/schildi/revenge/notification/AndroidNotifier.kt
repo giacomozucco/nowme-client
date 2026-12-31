@@ -17,6 +17,10 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.app.RemoteInput
+import androidx.core.content.LocusIdCompat
+import shire.res.generated.resources.action_reply
+import shire.res.generated.resources.notification_hidden_message
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.ShortcutInfoCompat
@@ -40,6 +44,7 @@ import chat.schildi.revenge.util.MimeUtil
 import chat.schildi.revenge.util.tryOrNull
 import co.touchlab.kermit.Logger
 import coil3.BitmapImage
+import coil3.request.allowHardware
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.size.Precision
@@ -93,6 +98,8 @@ object AndroidNotifier {
     private const val MEDIA_TIMEOUT = 10_000L
     private const val LARGE_ICON_SIZE = 256
 
+    // NowMe: Android Auto and inline replies share the same input.
+    internal const val REPLY = "chat.schildi.revenge.REPLY"
     internal const val EXTRA_SESSION_ID = "session_id"
     internal const val EXTRA_ROOM_ID = "room_id"
     internal const val EXTRA_EVENT_ID = "event_id"
@@ -171,7 +178,9 @@ object AndroidNotifier {
 
         val notificationId = id.androidNotificationId()
 
-        val existingNotification = runCatching {
+        // NowMe: never reuse visible history or attachments when previews are disabled.
+        val hideText = RevengePrefs.getSetting(ScPrefs.HIDE_NOTIFICATION_TEXT)
+        val existingNotification = if (hideText) null else runCatching {
             notificationManager.activeNotifications
                 .firstOrNull { it.id == notificationId }
                 ?.notification
@@ -203,7 +212,7 @@ object AndroidNotifier {
             .setConversationTitle(data.roomDisplayName)
             .setGroupConversation(!data.isDirect)
 
-        val plainMessageText = NotificationEventTextFormat.notificationToText(
+        val plainMessageText = if (hideText) getString(Res.string.notification_hidden_message) else NotificationEventTextFormat.notificationToText(
             data,
             attachmentMode = AttachmentFormatMode.Auto,
             prefixSenderInGroupChats = true,
@@ -220,7 +229,9 @@ object AndroidNotifier {
             return NotificationCompat.MessagingStyle.Message(text, data.timestamp, sender)
         }
 
-        when (val content = data.content) {
+        if (hideText) {
+            messagingStyle.addMessage(NotificationCompat.MessagingStyle.Message(plainMessageText, data.timestamp, sender))
+        } else when (val content = data.content) {
             is NotificationContent.MessageLike.RoomMessage -> {
                 when (val messageType = content.messageType) {
                     is ImageLikeMessageType -> {
@@ -348,6 +359,7 @@ object AndroidNotifier {
 
         val notification = builder
             .clearActions()
+            .clearInvisibleActions()
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(data.roomDisplayName)
             .setContentText(plainMessageText)
@@ -368,8 +380,12 @@ object AndroidNotifier {
                         putStringArrayList(EXTRA_EVENT_IDS, ArrayList(eventIds))
                     }
                 )
-                shortcut?.let { setShortcutId(it.id) }
-                messageNotificationActions(context, id, eventIds.last(), notificationId).forEach { addAction(it) }
+                // NowMe: share the shortcut's conversation identity with Android Auto.
+                shortcut?.let {
+                    setShortcutId(it.id)
+                    setLocusId(LocusIdCompat(it.id))
+                }
+                messageNotificationActions(context, id, eventIds.last(), notificationId, data.content is NotificationContent.MessageLike.RoomMessage)
             }
             .build()
 
@@ -443,42 +459,66 @@ object AndroidNotifier {
         }
     }
 
-    private suspend fun messageNotificationActions(
+    private suspend fun NotificationCompat.Builder.messageNotificationActions(
         context: Context,
         id: NotificationId.Event,
         latestEventId: String,
         notificationId: Int,
-    ): List<NotificationCompat.Action> {
+        canReply: Boolean,
+    ) {
         val primary = parseNotificationAction(RevengePrefs.getSetting(ScPrefs.NOTIFICATION_ACTION_PRIMARY))
             .takeIf { it != ScPrefs.NotificationAction.NONE }
         val secondary = parseNotificationAction(RevengePrefs.getSetting(ScPrefs.NOTIFICATION_ACTION_SECONDARY))
             .takeIf { it != ScPrefs.NotificationAction.NONE }
         val actions = listOfNotNull(primary, secondary)
-        if (actions.isEmpty()) return emptyList()
+        // NowMe: PendingIntent identity ignores extras, so scope each action by account and room.
+        fun actionIntent(name: String) = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = name
+            data = Uri.Builder().scheme("nowme").authority("notification")
+                .appendPath(conversationShortcutId(id.sessionId, id.roomId)).build()
+            putExtra(EXTRA_SESSION_ID, id.sessionId.value)
+            putExtra(EXTRA_ROOM_ID, id.roomId.value)
+            putExtra(EXTRA_EVENT_ID, latestEventId)
+            putExtra(EXTRA_ACTION, name)
+        }
+        val reply = if (canReply) {
+            val label = getString(Res.string.action_reply)
+            val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val target = PendingIntent.getBroadcast(
+                context, notificationId, actionIntent(REPLY), PendingIntent.FLAG_UPDATE_CURRENT or mutable,
+            )
+            NotificationCompat.Action.Builder(null, label, target)
+                .addRemoteInput(RemoteInput.Builder(REPLY).setLabel(label).build())
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .setShowsUserInterface(false)
+                .build()
+        } else null
         val markAsReadActions = actions.filter { it in ScPrefs.NotificationAction.MARK_AS_READ_ACTIONS }
         val disambiguateMarkAsRead = markAsReadActions.size > 1
         val disambiguateMarkAsFullyRead = disambiguateMarkAsRead &&
                 markAsReadActions.map { it in ScPrefs.NotificationAction.SETS_FULLY_READ_MARKER }.distinct().size > 1
         val disambiguateMarkAsReadReceipt = disambiguateMarkAsRead &&
                 markAsReadActions.map { it in ScPrefs.NotificationAction.SETS_PRIVATE_RECEIPT }.distinct().size > 1
-        return actions.map { action ->
+        reply?.let { addAction(it) }
+        val invisible = canReply && markAsReadActions.isEmpty()
+        val buttons = if (invisible) actions + ScPrefs.NotificationAction.MARK_READ_PRIVATE else actions
+        buttons.forEach { action ->
             val label = action.notificationActionLabel(disambiguateMarkAsRead, disambiguateMarkAsReadReceipt, disambiguateMarkAsFullyRead)
             val pendingIntent = PendingIntent.getBroadcast(
                 context,
                 notificationId * ScPrefs.NotificationAction.entries.size + action.ordinal,
-                Intent(context, NotificationActionReceiver::class.java).apply {
-                    putExtra(EXTRA_SESSION_ID, id.sessionId.value)
-                    putExtra(EXTRA_ROOM_ID, id.roomId.value)
-                    putExtra(EXTRA_EVENT_ID, latestEventId)
-                    putExtra(EXTRA_ACTION, action.name)
-                },
+                actionIntent(action.name),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            NotificationCompat.Action.Builder(
+            val button = NotificationCompat.Action.Builder(
                 null,
                 label,
                 pendingIntent,
-            ).build()
+            ).setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+                .setShowsUserInterface(false)
+                .build()
+            if (invisible && action == ScPrefs.NotificationAction.MARK_READ_PRIVATE) addInvisibleAction(button)
+            else addAction(button)
         }
     }
 
@@ -513,6 +553,21 @@ object AndroidNotifier {
         }.getOrDefault(emptyList())
     }
 
+    fun refreshAfterReply(sessionId: String, roomId: String, eventId: String) {
+        val context = RevengeApplication.instance
+        val manager = NotificationManagerCompat.from(context)
+        val id = NotificationId.Room(SessionId(sessionId), RoomId(roomId)).androidNotificationId()
+        runCatching {
+            val current = manager.activeNotifications.firstOrNull { it.id == id }?.notification ?: return
+            if (current.extras.getStringArrayList(EXTRA_EVENT_IDS)?.lastOrNull() != eventId) return
+            val updated = NotificationCompat.Builder(context, current)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .build()
+            manager.notify(id, updated)
+        }.onFailure { log.w("Failed to refresh reply notification", it) }
+    }
+
     fun maybeAutoDismiss(sessionId: String, roomId: String, latestRead: List<String>): Boolean {
         val notificationManager = NotificationManagerCompat.from(RevengeApplication.instance)
         val notificationId = NotificationId.Room(SessionId(sessionId), RoomId(roomId)).androidNotificationId()
@@ -525,11 +580,10 @@ object AndroidNotifier {
             active.notification.extras.getStringArrayList(EXTRA_EVENT_IDS)?.lastOrNull() ?: return false
         log.d { "Comparing posted notification for $sessionId, $roomId, $latestPosted against [${latestRead.joinToString()}]" }
         if (latestPosted in latestRead) {
-            runCatching { notificationManager.cancel(notificationId) }
+            return runCatching { notificationManager.cancel(notificationId) }
                 .onFailure { failure ->
                     log.w("Failed to cancel auto-dismissed notification for $sessionId/$roomId", failure)
-                }
-            return true
+                }.isSuccess
         }
         return false
     }
@@ -713,6 +767,7 @@ object AndroidNotifier {
             .setLongLabel(safeLabel)
             .setIntent(intent)
             .setIsConversation()
+            .setLocusId(LocusIdCompat(conversationShortcutId(sessionId, roomId)))
             .setLongLived(true)
             .setCategories(setOf(DIRECT_SHARE_TARGET_CATEGORY))
             .apply {
@@ -841,7 +896,7 @@ object AndroidNotifier {
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
 
-    private suspend fun loadMediaBitmap(sessionId: SessionId?, source: MediaSource): Bitmap? {
+    internal suspend fun loadMediaBitmap(sessionId: SessionId?, source: MediaSource, size: Int = LARGE_ICON_SIZE): Bitmap? {
         sessionId ?: return null
         return measureTimedValue {
             withTimeoutOrNull(MEDIA_TIMEOUT.milliseconds) {
@@ -855,7 +910,8 @@ object AndroidNotifier {
                 val context = RevengeApplication.instance
                 val request = ImageRequest.Builder(context)
                     .data(requestData)
-                    .size(LARGE_ICON_SIZE)
+                    .size(size)
+                    .apply { if (size != LARGE_ICON_SIZE) allowHardware(false) }
                     .precision(Precision.INEXACT)
                     .allowAnimatedImageDecoding(false)
                     .build()

@@ -100,6 +100,14 @@ internal object Playback {
         revision++
     }
 
+    // NowMe: the system took the audio away; keep the position so it can be resumed.
+    fun pause() {
+        if (!playing) return
+        worker?.cancel()
+        playing = false
+        persist()
+    }
+
     fun close() {
         worker?.cancel()
         playing = false

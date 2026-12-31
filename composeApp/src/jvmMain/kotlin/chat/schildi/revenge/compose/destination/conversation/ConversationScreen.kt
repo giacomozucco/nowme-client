@@ -135,6 +135,8 @@ fun ConversationScreen(
         )
     )
 
+    // NowMe
+    ForwardDialog(viewModel)
     publishTitle(viewModel)
 
     DisposableEffect(viewModel) {

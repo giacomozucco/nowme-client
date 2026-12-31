@@ -1,6 +1,5 @@
 package chat.schildi.revenge.compose.destination.inbox
 
-import shire.res.generated.resources.selection_pending
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
@@ -63,11 +62,11 @@ fun IncomingShareNoticeCard(
     ) {
         Column(Modifier.weight(1f, fill = false)) {
             Text(
-                text = share.batch?.let { stringResource(Res.string.selection_pending, it.ids.size) }
-                    ?: stringResource(Res.string.incoming_share_pending),
+                // NowMe: external shares only.
+                text = stringResource(Res.string.incoming_share_pending),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = if (share.batch == null) 1 else 3,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
