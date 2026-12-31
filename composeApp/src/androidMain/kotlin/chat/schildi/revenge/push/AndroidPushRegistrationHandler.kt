@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import chat.schildi.lib.platform.platformDeviceName
 import chat.schildi.lib.preferences.ScPrefs
@@ -22,6 +23,7 @@ import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.pusher.SetHttpPusherData
 import io.element.android.libraries.matrix.api.pusher.UnsetHttpPusherData
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
@@ -36,6 +38,7 @@ import okhttp3.Request
 import org.unifiedpush.android.connector.UnifiedPush
 import org.unifiedpush.android.connector.data.PushEndpoint
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.uuid.Uuid
@@ -48,6 +51,12 @@ val DEFINITE_NON_GATEWAY_CODES = setOf(401, 403, 404, 405, 406)
 object AndroidPushRegistrationHandler {
 
     private const val NOTIFICATION_PERMISSION_REQUEST_CODE = 1
+
+    private const val PUSH_REFRESH_INTERVAL = 6 * 60 * 60 * 1000L
+    private const val PUSH_REFRESH_ATTEMPTS = 12
+    private const val PUSH_REFRESH_RETRY_DELAY = 10_000L
+
+    private val lastPushRefresh = ConcurrentHashMap<String, Long>()
 
     private val log = Logger.withTag("AndroidPushRegistration")
 
@@ -129,6 +138,7 @@ object AndroidPushRegistrationHandler {
                     log.w { "No UnifiedPush distributor selected" }
                 }
             }
+            currentRegistrations.filter { it.sessionId in notifiableSessions && it.endpoint != null }.forEach(::refreshHomeserverPush)
             if (needsUnregistration.isNotEmpty()) {
                 needsUnregistration.forEach { registration ->
                     log.i { "Unregistering push for ${registration.sessionId}" }
@@ -136,6 +146,27 @@ object AndroidPushRegistrationHandler {
                 }
             }
         }.launchIn(scope)
+    }
+
+    /**
+     * NowMe: the server forgets our pusher without telling us, e.g. after a password change or when other sessions
+     * are signed out. Announce it again now and then while the app is open; repeating the same pusher is harmless.
+     */
+    private fun refreshHomeserverPush(registration: PushRegistrationEntity) {
+        val now = SystemClock.elapsedRealtime()
+        val previous = lastPushRefresh[registration.clientSecret]
+        if (previous != null && now - previous < PUSH_REFRESH_INTERVAL) return
+        lastPushRefresh[registration.clientSecret] = now
+        scope.launch {
+            // Right after launch the session may still be loading, or the phone may be offline.
+            repeat(PUSH_REFRESH_ATTEMPTS) {
+                // Unregistered in the meantime: do not bring it back.
+                val current = pushDao.getPushRegistration(registration.clientSecret) ?: return@launch
+                if (registerHomeserverPush(current)) return@launch
+                delay(PUSH_REFRESH_RETRY_DELAY)
+            }
+            lastPushRefresh.remove(registration.clientSecret)
+        }
     }
 
     private suspend fun requestNotificationPermissionIfNeeded(activity: Activity) {
@@ -216,47 +247,45 @@ object AndroidPushRegistrationHandler {
 
     // TODO kick on connectivity change too?
     private suspend fun registerHomeserverPush(instance: String) {
-        val toRegister = listOfNotNull(pushDao.getPendingPushRegistration(instance))
-        if (toRegister.isEmpty()) {
-            return
+        pushDao.getPendingPushRegistration(instance)?.let { registerHomeserverPush(it) }
+    }
+
+    /** Returns whether the server accepted the pusher. */
+    private suspend fun registerHomeserverPush(registration: PushRegistrationEntity): Boolean {
+        val client = UiState.currentClientFor(SessionId(registration.sessionId)) ?: run {
+            log.w { "Skip Matrix push registration for ${registration.sessionId}, no client yet" }
+            return false
         }
-        log.d { "Handling Matrix push registration for ${toRegister.size} sessions" }
-        toRegister.forEach { registration ->
-            val client = UiState.currentClientFor(SessionId(registration.sessionId)) ?: run {
-                log.w { "Skip Matrix push registration for ${registration.sessionId}, no client yet" }
-                return@forEach
-            }
-            registration.endpoint ?: run {
-                log.e { "Skip Matrix push registration for ${registration.sessionId}, no endpoint" }
-                return@forEach
-            }
-            val gateway = resolveGateway(registration.endpoint, registration.gateway, registration.sessionId)
-            val payload = serializeUnifiedPushDefaultPayload(registration.clientSecret)
-            log.i { "Registering push for ${registration.sessionId} at ${registration.endpoint} via ${registration.gateway}" }
-            client.pushersService.setHttpPusher(
-                SetHttpPusherData(
-                    pushKey = registration.endpoint,
-                    appId = pushAppId,
-                    url = gateway,
-                    appDisplayName = NowMeConfig.APP_NAME,
-                    deviceDisplayName = deviceName,
-                    profileTag = "mobile_",
-                    lang = "en",
-                    defaultPayload = payload,
-                    append = false,
-                )
-            ).onSuccess {
-                log.i { "Matrix push registration successful for ${registration.sessionId}" }
-                pushDao.insertPushRegistration(
-                    registration.copy(
-                        gateway = gateway,
-                        homeserverRegistered = true,
-                    )
-                )
-            }.onFailure {
-                log.e("Matrix push registration failed for ${registration.sessionId}", it)
-            }
+        val endpoint = registration.endpoint ?: run {
+            log.e { "Skip Matrix push registration for ${registration.sessionId}, no endpoint" }
+            return false
         }
+        val gateway = resolveGateway(endpoint, registration.gateway, registration.sessionId)
+        val payload = serializeUnifiedPushDefaultPayload(registration.clientSecret)
+        log.i { "Registering push for ${registration.sessionId} via $gateway" }
+        return client.pushersService.setHttpPusher(
+            SetHttpPusherData(
+                pushKey = endpoint,
+                appId = pushAppId,
+                url = gateway,
+                appDisplayName = NowMeConfig.APP_NAME,
+                deviceDisplayName = deviceName,
+                profileTag = "mobile_",
+                lang = "en",
+                defaultPayload = payload,
+                append = false,
+            )
+        ).onSuccess {
+            log.i { "Matrix push registration successful for ${registration.sessionId}" }
+            pushDao.insertPushRegistration(
+                registration.copy(
+                    gateway = gateway,
+                    homeserverRegistered = true,
+                )
+            )
+        }.onFailure {
+            log.e("Matrix push registration failed for ${registration.sessionId}", it)
+        }.isSuccess
     }
 
     /**

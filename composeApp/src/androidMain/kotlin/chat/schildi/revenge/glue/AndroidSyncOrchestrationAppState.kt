@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 object AndroidSyncOrchestrationAppStateProvider : ScSyncOrchestrationAppStateProvider {
     private lateinit var appLifecycle: Lifecycle
+    @Volatile private var carActive = false
 
     private val appActive = MutableStateFlow(false)
     private val networkAvailable = MutableStateFlow(false)
@@ -35,9 +36,15 @@ object AndroidSyncOrchestrationAppStateProvider : ScSyncOrchestrationAppStatePro
         appActive.value = isAppInForeground()
 
         appLifecycle.addObserver(LifecycleEventObserver { _, _ ->
-            appActive.value = isAppInForeground()
+            appActive.value = carActive || isAppInForeground()
         })
         connectivityManager.registerDefaultNetworkCallback(networkCallback)
+    }
+
+    /** NowMe: the car screen counts as the app being open. */
+    fun setCarActive(active: Boolean) {
+        carActive = active
+        appActive.value = active || isAppInForeground()
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {

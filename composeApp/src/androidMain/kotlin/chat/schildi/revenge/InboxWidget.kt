@@ -197,13 +197,27 @@ class InboxWidget : AppWidgetProvider() {
 
         private suspend fun preview(app: Context, room: ScopedRoomSummary): String {
             room.draftPreview?.let { return it }
-            val (event, profile) = when (val latest = room.summary.latestEvent) {
-                is LatestEventValue.Remote -> latest.content to latest.senderProfile
-                is LatestEventValue.Local -> latest.content to latest.senderProfile
+            val latest = room.summary.latestEvent
+            val profile = when (latest) {
+                is LatestEventValue.Remote -> latest.senderProfile
+                is LatestEventValue.Local -> latest.senderProfile
                 else -> return app.getString(R.string.widget_event)
             }
+            val text = messageText(app, latest)
+            val sender = (profile as? ProfileDetails.Ready)?.displayName
+            val info = room.summary.info
+            val direct = info.isDm || (info.isDirect && info.activeMembersCount <= 2)
+            return if (!direct && !sender.isNullOrBlank()) "$sender: $text" else text
+        }
+
+        internal suspend fun messageText(app: Context, latest: LatestEventValue): String {
+            val event = when (latest) {
+                is LatestEventValue.Remote -> latest.content
+                is LatestEventValue.Local -> latest.content
+                else -> null
+            }
             val message = event as? MessageContent
-            val text = when (message?.type) {
+            return when (message?.type) {
                 is ImageMessageType -> getString(Res.string.message_placeholder_image)
                 is VideoMessageType -> getString(Res.string.message_placeholder_video)
                 is VoiceMessageType -> getString(Res.string.message_placeholder_voice_message)
@@ -211,10 +225,6 @@ class InboxWidget : AppWidgetProvider() {
                 is FileMessageType -> getString(Res.string.message_placeholder_file)
                 else -> message?.body ?: app.getString(R.string.widget_event)
             }
-            val sender = (profile as? ProfileDetails.Ready)?.displayName
-            val info = room.summary.info
-            val direct = info.isDm || (info.isDirect && info.activeMembersCount <= 2)
-            return if (!direct && !sender.isNullOrBlank()) "$sender: $text" else text
         }
 
         private fun circle(source: Bitmap?, name: String): Bitmap {

@@ -36,6 +36,7 @@ androidx-core-splashscreen = "1.2.0"
 androidx-emoji2 = "1.7.0"
 androidx-exifinterface = "1.4.2"
 androidx-work = "2.12.0"
+androidx-car-app = "1.7.0"
 unifiedpush = "3.3.5"
 unifiedpush-embedded-fcm = "3.1.0"
 room3 = "3.0.3"
@@ -92,6 +93,8 @@ dbus-java-core = { module = "com.github.hypfvieh:dbus-java-core", version.ref = 
 dbus-java-transport-native-unixsocket = { module = "com.github.hypfvieh:dbus-java-transport-native-unixsocket", version.ref = "dbusJava" }
 clikt = { module = "com.github.ajalt.clikt:clikt", version.ref = "clikt" }
 vanniktech-blurhash = { module = "com.vanniktech:blurhash", version.ref = "blurhash" }
+androidx-car-app = { module = "androidx.car.app:app", version.ref = "androidx-car-app" }
+androidx-car-app-projected = { module = "androidx.car.app:app-projected", version.ref = "androidx-car-app" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx-core" }
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "androidx-annotation" }
 androidx-emoji2 = { module = "androidx.emoji2:emoji2", version.ref = "androidx-emoji2" }
