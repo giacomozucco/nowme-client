@@ -1,4 +1,7 @@
 <resources>
+    <string name="reply_thread_replying">Replying to %1$s</string>
+    <string name="reply_thread_reset">Original</string>
+    <string name="reply_thread_send_error">Could not send. Your reply is still here.</string>
     <string name="reply_thread_title">Thread</string>
     <plurals name="reply_thread_count">
         <item quantity="one">%1$d reply</item>

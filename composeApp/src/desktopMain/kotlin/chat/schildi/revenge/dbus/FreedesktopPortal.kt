@@ -16,7 +16,7 @@ import java.io.File
 import java.net.URI
 
 object FreedesktopPortal {
-    suspend fun requestFile(title: String): File? = sendRequest { connection ->
+    suspend fun requestFile(title: String): List<File> = sendRequest { connection ->
         val fileChooser = connection.getRemoteObject(
             PORTAL_BUS_NAME,
             PORTAL_OBJECT_PATH,
@@ -27,7 +27,7 @@ object FreedesktopPortal {
             "",
             title,
             mapOf(
-                "multiple" to Variant(false),
+                "multiple" to Variant(true),
                 "modal" to Variant(true),
             ),
         )
@@ -84,15 +84,15 @@ object FreedesktopPortal {
         }
     }
 
-    private fun Request.Response.toFileChooserResult(): File? {
+    private fun Request.Response.toFileChooserResult(): List<File> {
         return when (response.toInt()) {
             0 -> {
                 val uris = results["uris"]?.value.asStringList()
-                uris.firstNotNullOfOrNull { uri ->
+                uris.mapNotNull { uri ->
                     runCatching { File(URI(uri)) }.getOrNull()
                 }
             }
-            1, 2 -> null
+            1, 2 -> emptyList()
             else -> error("Desktop portal file chooser failed with response code ${response.toInt()}")
         }
     }

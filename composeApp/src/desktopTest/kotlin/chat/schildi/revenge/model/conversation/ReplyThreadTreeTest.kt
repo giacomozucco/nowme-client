@@ -1,8 +1,10 @@
 package chat.schildi.revenge.model.conversation
 
+import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.exception.ClientException
 import io.element.android.libraries.matrix.api.exception.ErrorKind
 import io.element.android.libraries.matrix.api.timeline.Timeline
+import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.cancel
@@ -16,6 +18,29 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ReplyThreadTreeTest {
+    @Test
+    fun replyScopeStartsAtFocusAndExcludesMissingRows() {
+        val rows = buildReplyThreadTree("b", listOf(
+            ReplyTreeInput("a", null, 1),
+            ReplyTreeInput("b", "a", 2),
+            ReplyTreeInput("c", "b", 3),
+            ReplyTreeInput("d", "c", 4),
+        ).associateBy { it.eventId })
+        val depth = rows.single { it.isFocus }.depth
+        assertEquals(listOf("b", "c", "d"), rows.filter { it.inReplyScope(depth) }.map { it.eventId })
+        assertFalse(ReplyTreeRow("b", depth, true, isMissing = true).inReplyScope(depth))
+    }
+
+    @Test
+    fun onlyHideSentEchoWhenItsRemoteEventIsPresent() {
+        val id = EventId("\$reply")
+        val sent = LocalEventSendState.Sent(id)
+        assertTrue(isConfirmedEcho(null, sent, setOf(id)))
+        assertFalse(isConfirmedEcho(id, sent, setOf(id)))
+        assertFalse(isConfirmedEcho(null, sent, setOf(EventId("\$other"))))
+        assertFalse(isConfirmedEcho(null, null, setOf(id)))
+    }
+
     private val idle = Timeline.PaginationStatus(isPaginating = false, hasMoreToLoad = true)
 
     @Test
@@ -150,11 +175,11 @@ class ReplyThreadTreeTest {
             listOf(
                 ReplyTreeRow("anc", depth = 0, isFocus = false),
                 ReplyTreeRow("root", depth = 1, isFocus = true),
-                ReplyTreeRow("r1", depth = 2, isFocus = false),
-                ReplyTreeRow("r1_child_early", depth = 3, isFocus = false),
-                ReplyTreeRow("r1_child_late", depth = 3, isFocus = false),
-                ReplyTreeRow("r2", depth = 2, isFocus = false),
-                ReplyTreeRow("r2_child", depth = 3, isFocus = false),
+                ReplyTreeRow("r1", depth = 2, isFocus = false, indent = 1),
+                ReplyTreeRow("r1_child_early", depth = 3, isFocus = false, indent = 2),
+                ReplyTreeRow("r1_child_late", depth = 3, isFocus = false, indent = 2, previewParentIndex = 2),
+                ReplyTreeRow("r2", depth = 2, isFocus = false, indent = 1, previewParentIndex = 1),
+                ReplyTreeRow("r2_child", depth = 3, isFocus = false, indent = 1),
             ),
             rows,
         )
@@ -260,13 +285,30 @@ class ReplyThreadTreeTest {
     }
 
     @Test
-    fun indentDepthClampsToPhoneSafeMaximum() {
-        assertEquals(0, ReplyTreeRow("a", depth = 0, isFocus = false).clampedIndentDepth())
-        assertEquals(2, ReplyTreeRow("b", depth = 2, isFocus = false).clampedIndentDepth())
-        assertEquals(
-            REPLY_THREAD_MAX_INDENT_DEPTH,
-            ReplyTreeRow("c", depth = 12, isFocus = false).clampedIndentDepth(),
-        )
+    fun linearChainStaysFlatAcrossFocus() {
+        val nodes = (0 until 30).associate { i ->
+            i.toString() to ReplyTreeInput(i.toString(), if (i == 0) null else (i - 1).toString(), i.toLong())
+        }
+        val rows = buildReplyThreadTree("10", nodes)
+        assertEquals((0 until 30).toList(), rows.map { it.depth })
+        assertTrue(rows.all { it.indent == 0 && it.previewParentIndex == null })
+    }
+
+    @Test
+    fun nestedForksCapIndentButKeepDepthAndParent() {
+        val nodes = (1..4).flatMap { i ->
+            listOf(
+                ReplyTreeInput("$i", "${i - 1}", 1L),
+                ReplyTreeInput("side$i", "${i - 1}", 2L),
+            )
+        }.associateBy { it.eventId }
+        val rows = buildReplyThreadTree("0", nodes)
+        assertTrue(rows.first().isMissing)
+        assertEquals(listOf(0, 1, 2, 3, 3, 3, 3, 2, 1), rows.map { it.indent })
+        assertEquals(4, rows[4].depth)
+        assertNull(rows[4].previewParentIndex)
+        assertEquals(3, rows[5].previewParentIndex)
+        assertEquals(0, rows.last().previewParentIndex)
     }
 
     @Test

@@ -71,6 +71,7 @@ import io.element.android.libraries.matrix.api.timeline.item.EventThreadInfo
 import io.element.android.libraries.matrix.api.timeline.item.event.EventContent
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
 import io.element.android.libraries.matrix.api.timeline.item.event.EventTimelineItem
+import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.LocationMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageTypeWithAttachment
@@ -197,6 +198,9 @@ fun EventRow(
                         threadInfo = threadInfo,
                         roomMembersById = roomMembersById,
                         timelineItemDebugInfoProvider = event.timelineItemDebugInfoProvider,
+                        isSending = event.localSendState is LocalEventSendState.Sending ||
+                            event.editSendState is LocalEventSendState.Sending ||
+                            (event.eventId == null && event.localSendState !is LocalEventSendState.Sent),
                         modifier = modifier,
                     )
                 }

@@ -45,7 +45,10 @@ internal actual fun ClipEntry.readClipboardHtml(): String? =
 internal actual fun ClipEntry.hasClipboardAttachment(): Boolean =
     asAwtTransferable?.isDataFlavorSupported(DataFlavor.imageFlavor) == true
 
-internal actual fun ClipEntry.readClipboardAttachment(): ClipboardAttachment? {
+internal actual fun ClipEntry.readClipboardAttachments(): List<ClipboardAttachment> =
+    listOfNotNull(readClipboardImage())
+
+private fun ClipEntry.readClipboardImage(): ClipboardAttachment? {
     val contents = asAwtTransferable ?: return null
     if (!contents.isDataFlavorSupported(DataFlavor.imageFlavor)) return null
     val image = runCatching { contents.getTransferData(DataFlavor.imageFlavor) as? Image }
@@ -82,5 +85,5 @@ internal actual fun ClipEntry.readClipboardAttachment(): ClipboardAttachment? {
 @Composable
 internal actual fun Modifier.platformReceiveComposerContent(
     onPasteHtml: ((String) -> Unit)?,
-    onAttachment: (read: () -> ClipboardAttachment?) -> Boolean,
+    onAttachment: (read: () -> List<ClipboardAttachment>) -> Boolean,
 ): Modifier = this

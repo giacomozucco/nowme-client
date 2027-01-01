@@ -41,6 +41,9 @@ import chat.schildi.revenge.model.DraftAttachmentSource
 import chat.schildi.revenge.model.DraftKey
 import chat.schildi.revenge.model.SyncedDrafts
 import chat.schildi.revenge.model.IncomingShare
+import chat.schildi.revenge.model.MAX_ATTACHMENTS
+import chat.schildi.revenge.model.ATTACHMENT_LIMIT_MESSAGE
+import android.widget.Toast
 import chat.schildi.revenge.model.PendingShare
 import chat.schildi.revenge.model.SharedFile
 import chat.schildi.revenge.preferences.value
@@ -217,7 +220,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShareIntent(intent: Intent) {
-        if (intent.action != Intent.ACTION_SEND) return
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
 
         val texts = buildList {
             intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
@@ -226,22 +229,25 @@ class MainActivity : ComponentActivity() {
             intent.getStringArrayExtra(Intent.EXTRA_TEXT)?.forEach(::add)
         }.filter { it.isNotBlank() }
 
-        val streamUri: Uri? = intent.data ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                ?: intent.getParcelableArrayExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                    ?.firstOrNull()
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.firstOrNull()
-                ?: (intent.getParcelableArrayExtra(Intent.EXTRA_STREAM) as? Array<*>)?.firstOrNull() as? Uri
-                ?: intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+        @Suppress("DEPRECATION")
+        val streams = when (val extra = intent.extras?.get(Intent.EXTRA_STREAM)) {
+            is Uri -> listOf(extra)
+            is List<*> -> extra.filterIsInstance<Uri>()
+            is Array<*> -> extra.filterIsInstance<Uri>()
+            else -> listOfNotNull(intent.data)
+        }.ifEmpty {
+            intent.clipData?.let { clip -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } }.orEmpty()
         }
 
         // Prevent from consuming twice
         intent.action = null
         intent.data = null
 
-        if (texts.isEmpty() && streamUri == null) return
+        if (texts.isEmpty() && streams.isEmpty()) return
+        if (streams.size > MAX_ATTACHMENTS) {
+            Toast.makeText(this, ATTACHMENT_LIMIT_MESSAGE, Toast.LENGTH_LONG).show()
+            return
+        }
 
         val targetConversation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)
@@ -251,7 +257,7 @@ class MainActivity : ComponentActivity() {
         }
 
         GlobalActionsScope.launch(Dispatchers.IO) {
-            val file = streamUri?.let { uri ->
+            val files = streams.mapNotNull { uri ->
                 FilePicker.copyUriToCache(uri)
                     .onFailure { log.w("Failed to import shared file $uri", it) }
                     .getOrNull()
@@ -265,10 +271,11 @@ class MainActivity : ComponentActivity() {
                         )
                     }
             }
-            if (texts.isEmpty() && file == null) return@launch
+            if (texts.isEmpty() && files.isEmpty()) return@launch
 
             val text = texts.joinToString("\n").takeIf { it.isNotEmpty() }
 
+            val share = PendingShare(text?.let { MatrixMarkdownContent(it) }, files.firstOrNull(), files.drop(1))
             if (targetConversation != null) {
                 IncomingShare.applyShare(
                     context = keyHandler?.getActionContext(
@@ -276,13 +283,10 @@ class MainActivity : ComponentActivity() {
                         destinationStateHolder,
                     ),
                     draftKey = DraftKey(targetConversation.sessionId, targetConversation.roomId, null),
-                    share = PendingShare(text?.let { MatrixMarkdownContent(it) }, file),
+                    share = share,
                 )
             } else {
-                IncomingShare.set(
-                    text = text,
-                    file = file,
-                )
+                IncomingShare.set(share)
             }
         }
 

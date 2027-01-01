@@ -1,0 +1,9 @@
+<resources>
+    <!-- NowMe -->
+    <string name="pref_collapse_long_messages_title">Collapse long messages</string>
+    <string name="pref_collapse_long_messages_summary">Show the first 8 lines of very long text messages with a button to expand them</string>
+    <string name="long_message_show_more">Show more</string>
+    <string name="long_message_show_less">Show less</string>
+    <string name="long_message_show_more_a11y">Show full message</string>
+    <string name="long_message_show_less_a11y">Collapse message</string>
+</resources>

@@ -37,10 +37,11 @@ internal actual fun ClipEntry.readClipboardHtml(): String? = clipData.takeIf { i
 internal actual fun ClipEntry.hasClipboardAttachment(): Boolean =
     (0 until clipData.itemCount).any { clipData.getItemAt(it).uri != null }
 
-internal actual fun ClipEntry.readClipboardAttachment(): ClipboardAttachment? {
+internal actual fun ClipEntry.readClipboardAttachments(): List<ClipboardAttachment> {
     val resolver = RevengeApplication.instance.contentResolver
-    return (0 until clipData.itemCount).firstNotNullOfOrNull { index ->
-        val uri = clipData.getItemAt(index).uri ?: return@firstNotNullOfOrNull null
+    return (0 until clipData.itemCount).mapNotNull { index ->
+        val uri = clipData.getItemAt(index).uri ?: return@mapNotNull null
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return@mapNotNull null
         val prepared = runCatching {
             val mimeType = resolver.getType(uri) ?: return@runCatching null
             val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -51,7 +52,7 @@ internal actual fun ClipEntry.readClipboardAttachment(): ClipboardAttachment? {
         }.getOrElse { t ->
             log.w("Failed to prepare clipboard attachment", t)
             null
-        } ?: return@firstNotNullOfOrNull null
+        } ?: return@mapNotNull null
         val (mimeType, file) = prepared
         runCatching {
             val input = resolver.openInputStream(uri) ?: error("Could not open clipboard attachment")
@@ -71,7 +72,7 @@ internal actual fun ClipEntry.readClipboardAttachment(): ClipboardAttachment? {
 @Composable
 internal actual fun Modifier.platformReceiveComposerContent(
     onPasteHtml: ((String) -> Unit)?,
-    onAttachment: (read: () -> ClipboardAttachment?) -> Boolean,
+    onAttachment: (read: () -> List<ClipboardAttachment>) -> Boolean,
 ): Modifier =
     contentReceiver { content ->
         val clip = content.clipEntry
@@ -85,10 +86,11 @@ internal actual fun Modifier.platformReceiveComposerContent(
             TransferableContent.Source.Keyboard -> Unit
             else -> return@contentReceiver content
         }
-        // The composer accepts a single attachment. Leave other clips to the text field.
-        if (clip.clipData.itemCount != 1 || clip.clipData.getItemAt(0).uri?.scheme != ContentResolver.SCHEME_CONTENT) {
+        if ((0 until clip.clipData.itemCount).none {
+                clip.clipData.getItemAt(it).uri?.scheme == ContentResolver.SCHEME_CONTENT
+            }) {
             return@contentReceiver content
         }
-        val accepted = onAttachment { content.clipEntry.readClipboardAttachment() }
+        val accepted = onAttachment { content.clipEntry.readClipboardAttachments() }
         if (accepted) null else content
     }

@@ -1,5 +1,7 @@
 package chat.schildi.revenge.model.conversation
 
+import chat.schildi.revenge.matrix.uploadError
+
 import shire.res.generated.resources.action_send_anyway
 import shire.res.generated.resources.send_unverified_prompt
 import chat.schildi.revenge.util.LocationMetadata
@@ -51,7 +53,7 @@ import chat.schildi.revenge.actions.platformGetClipboardEntry
 import chat.schildi.revenge.actions.platformHasUserFacingFilePaths
 import chat.schildi.revenge.actions.openAttachment
 import chat.schildi.revenge.actions.platformPersistDownload
-import chat.schildi.revenge.actions.readClipboardAttachment
+import chat.schildi.revenge.actions.readClipboardAttachments
 import chat.schildi.revenge.actions.readClipboardFiles
 import chat.schildi.revenge.actions.readClipboardHtml
 import chat.schildi.revenge.actions.readClipboardText
@@ -64,6 +66,12 @@ import chat.schildi.revenge.config.keybindings.ActionArgumentPrimitive
 import chat.schildi.revenge.config.keybindings.KeyTrigger
 import chat.schildi.revenge.media.MediaDownloadRepo
 import chat.schildi.revenge.model.Attachment
+import chat.schildi.revenge.model.removeFile
+import chat.schildi.revenge.model.addFiles
+import chat.schildi.revenge.model.queueFiles
+import chat.schildi.revenge.model.MAX_ATTACHMENTS
+import chat.schildi.revenge.model.ATTACHMENT_LIMIT_MESSAGE
+import chat.schildi.revenge.util.filepicker.FilePickerResult
 import chat.schildi.revenge.model.CheckpointLoadState
 import chat.schildi.revenge.model.ComposerEmojiSuggestion
 import chat.schildi.revenge.model.ComposerRoomInfo
@@ -145,7 +153,6 @@ import io.element.android.libraries.matrix.api.encryption.identity.IdentityState
 import io.element.android.libraries.matrix.api.encryption.identity.IdentityStateChange
 import io.element.android.libraries.matrix.api.encryption.identity.isAViolation
 import io.element.android.libraries.matrix.api.media.MediaSource
-import io.element.android.libraries.matrix.api.media.MediaUploadHandler
 import io.element.android.libraries.matrix.api.room.CreateTimelineParams
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.room.JoinedRoom
@@ -1240,7 +1247,7 @@ class ConversationViewModel(
                 type = if (it.type == DraftType.STICKER) DraftType.TEXT else DraftType.STICKER,
                 editEventId = null,
                 initialBody = "",
-                attachment = null
+                attachments = emptyList()
             )
         }
     }
@@ -1461,106 +1468,148 @@ class ConversationViewModel(
                         }
 
                         DraftType.ATTACHMENT -> {
-                            val caption = text.body.takeIf { it.isNotBlank() }
-                            val attachment = draft.attachment
-                                ?: return@result Result.failure(IllegalStateException("No attachment attached"))
-                            val file = when (val source = attachment.source) {
-                                is DraftAttachmentSource.Local -> withoutLocation(source.file, attachment)
-                                is DraftAttachmentSource.Remote -> {
-                                    val media = source.mediaSource
-                                    val fileName = source.filename.orEmpty()
-                                    val formattedCaption = text.formattedBody?.let {
-                                        FormattedBody(MessageFormat.HTML, it)
+                            val limit = clientFlow.value?.getMaxFileUploadSize()?.getOrNull()
+                            val prepared = mutableListOf<File?>()
+                            val files = draft.auxState.attachments
+                            try {
+                                for (attachment in files) {
+                                    val file = attachment.fileOrNull?.let {
+                                        if (!it.isFile) return@launchActionAsync ActionResult.Failure("Cannot open ${it.name}")
+                                        withoutLocation(it, attachment)
                                     }
-                                    val message = when (attachment) {
-                                        is Attachment.Audio -> AudioMessageType(
-                                            filename = fileName,
-                                            caption = caption,
-                                            formattedCaption = formattedCaption,
-                                            source = media,
-                                            info = attachment.audioInfo,
-                                        )
-                                        is Attachment.Generic -> FileMessageType(
-                                            filename = fileName,
-                                            caption = caption,
-                                            formattedCaption = formattedCaption,
-                                            source = media,
-                                            info = attachment.fileInfo,
-                                        )
-                                        is Attachment.Image -> ImageMessageType(
-                                            filename = fileName,
-                                            caption = caption,
-                                            formattedCaption = formattedCaption,
-                                            source = media,
-                                            info = attachment.imageInfo,
-                                        )
-                                        is Attachment.Video -> VideoMessageType(
-                                            filename = fileName,
-                                            caption = caption,
-                                            formattedCaption = formattedCaption,
-                                            source = media,
-                                            info = attachment.videoInfo,
-                                        )
+                                    prepared.add(file)
+                                    val size = file?.length() ?: when (attachment) {
+                                        is Attachment.Audio -> attachment.audioInfo.size
+                                        is Attachment.Generic -> attachment.fileInfo.size
+                                        is Attachment.Image -> attachment.imageInfo.size
+                                        is Attachment.Video -> attachment.videoInfo.size
                                     }
-                                    return@result currentTimeline.sendRemoteAttachment(
-                                        attachment = message,
-                                        intentionalMentions = text.intentionalMentions,
-                                        inReplyToEventId = draft.inReplyTo?.eventId,
+                                    size?.let { uploadError(it, limit) }?.let { reason ->
+                                        val name = attachment.source.filename ?: "Attachment ${prepared.size}"
+                                        return@launchActionAsync ActionResult.Failure("$name: $reason")
+                                    }
+                                }
+                                draft.auxState.queueFiles(text.body.takeIf { it.isNotBlank() }, send = send@{ index, attachment, caption, reply ->
+                                    val html = text.formattedBody.takeIf { index == 0 }
+                                    val mentions = if (index == 0) text.intentionalMentions else emptyList()
+                                    val file = when (val source = attachment.source) {
+                                        is DraftAttachmentSource.Local -> requireNotNull(prepared[index])
+                                        is DraftAttachmentSource.Remote -> {
+                                            val media = source.mediaSource
+                                            val fileName = source.filename.orEmpty()
+                                            val formattedCaption = html?.let {
+                                                FormattedBody(MessageFormat.HTML, it)
+                                            }
+                                            val message = when (attachment) {
+                                                is Attachment.Audio -> AudioMessageType(
+                                                    filename = fileName,
+                                                    caption = caption,
+                                                    formattedCaption = formattedCaption,
+                                                    source = media,
+                                                    info = attachment.audioInfo,
+                                                )
+                                                is Attachment.Generic -> FileMessageType(
+                                                    filename = fileName,
+                                                    caption = caption,
+                                                    formattedCaption = formattedCaption,
+                                                    source = media,
+                                                    info = attachment.fileInfo,
+                                                )
+                                                is Attachment.Image -> ImageMessageType(
+                                                    filename = fileName,
+                                                    caption = caption,
+                                                    formattedCaption = formattedCaption,
+                                                    source = media,
+                                                    info = attachment.imageInfo,
+                                                )
+                                                is Attachment.Video -> VideoMessageType(
+                                                    filename = fileName,
+                                                    caption = caption,
+                                                    formattedCaption = formattedCaption,
+                                                    source = media,
+                                                    info = attachment.videoInfo,
+                                                )
+                                            }
+                                            return@send currentTimeline.sendRemoteAttachment(
+                                                attachment = message,
+                                                intentionalMentions = mentions,
+                                                inReplyToEventId = reply?.eventId,
+                                            )
+                                        }
+                                    }
+                                    val formattedCaption = html
+                                    when (attachment) {
+                                        is Attachment.Audio -> {
+                                            currentTimeline.sendAudio(
+                                                file = file,
+                                                audioInfo = attachment.audioInfo,
+                                                caption = caption,
+                                                formattedCaption = formattedCaption,
+                                                intentionalMentions = mentions,
+                                                plaintext = shouldSendAsPlaintext,
+                                                inReplyToEventId = reply?.eventId,
+                                            )
+                                        }
+
+                                        is Attachment.Generic -> {
+                                            currentTimeline.sendFile(
+                                                file = file,
+                                                fileInfo = attachment.fileInfo,
+                                                caption = caption,
+                                                formattedCaption = formattedCaption,
+                                                intentionalMentions = mentions,
+                                                plaintext = shouldSendAsPlaintext,
+                                                inReplyToEventId = reply?.eventId,
+                                            )
+                                        }
+
+                                        is Attachment.Image -> {
+                                            currentTimeline.sendImage(
+                                                file = file,
+                                                thumbnailFile = null, // TODO?
+                                                imageInfo = attachment.imageInfo,
+                                                caption = caption,
+                                                formattedCaption = formattedCaption,
+                                                intentionalMentions = mentions,
+                                                plaintext = shouldSendAsPlaintext,
+                                                inReplyToEventId = reply?.eventId,
+                                            )
+                                        }
+
+                                        is Attachment.Video -> {
+                                            currentTimeline.sendVideoWithInMemoryThumbnail(
+                                                file = file,
+                                                thumbnail = attachment.thumbnail,
+                                                videoInfo = attachment.videoInfo,
+                                                caption = caption,
+                                                formattedCaption = formattedCaption,
+                                                intentionalMentions = mentions,
+                                                plaintext = shouldSendAsPlaintext,
+                                                inReplyToEventId = reply?.eventId,
+                                            )
+                                        }
+                                    }.fold(
+                                        // Creating the handler only starts the SDK task. Join it before the next file.
+                                        onSuccess = { handler ->
+                                            handler.await().onSuccess {
+                                                if (attachment.isFileAppOwned) {
+                                                    attachment.fileOrNull?.let { original ->
+                                                        original.delete()
+                                                        original.parentFile?.delete()
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onFailure = { Result.failure(it) },
                                     )
+                                }, progress = { rest -> draftKey?.let { DraftRepo.keepUnqueued(it, rest) } })
+                            } finally {
+                                prepared.forEachIndexed { index, file ->
+                                    if (file != null && file != files[index].fileOrNull) {
+                                        file.parentFile?.deleteRecursively()
+                                    }
                                 }
                             }
-                            val formattedCaption = text.formattedBody
-                            when (attachment) {
-                                is Attachment.Audio -> {
-                                    currentTimeline.sendAudio(
-                                        file = file,
-                                        audioInfo = attachment.audioInfo,
-                                        caption = caption,
-                                        formattedCaption = formattedCaption,
-                                        intentionalMentions = text.intentionalMentions,
-                                        plaintext = shouldSendAsPlaintext,
-                                        inReplyToEventId = draft.inReplyTo?.eventId,
-                                    )
-                                }
-
-                                is Attachment.Generic -> {
-                                    currentTimeline.sendFile(
-                                        file = file,
-                                        fileInfo = attachment.fileInfo,
-                                        caption = caption,
-                                        formattedCaption = formattedCaption,
-                                        intentionalMentions = text.intentionalMentions,
-                                        plaintext = shouldSendAsPlaintext,
-                                        inReplyToEventId = draft.inReplyTo?.eventId,
-                                    )
-                                }
-
-                                is Attachment.Image -> {
-                                    currentTimeline.sendImage(
-                                        file = file,
-                                        thumbnailFile = null, // TODO?
-                                        imageInfo = attachment.imageInfo,
-                                        caption = caption,
-                                        formattedCaption = formattedCaption,
-                                        intentionalMentions = text.intentionalMentions,
-                                        plaintext = shouldSendAsPlaintext,
-                                        inReplyToEventId = draft.inReplyTo?.eventId,
-                                    )
-                                }
-
-                                is Attachment.Video -> {
-                                    currentTimeline.sendVideoWithInMemoryThumbnail(
-                                        file = file,
-                                        thumbnail = attachment.thumbnail,
-                                        videoInfo = attachment.videoInfo,
-                                        caption = caption,
-                                        formattedCaption = formattedCaption,
-                                        intentionalMentions = text.intentionalMentions,
-                                        plaintext = shouldSendAsPlaintext,
-                                        inReplyToEventId = draft.inReplyTo?.eventId,
-                                    )
-                                }
-                            }.scheduleAttachmentCleanup(attachment, file)
                         }
 
                         DraftType.CUSTOM_EVENT -> {
@@ -1680,21 +1729,9 @@ class ConversationViewModel(
         (it as? MatrixTimelineItem.Event)?.takeIf { it.eventId == eventId }
     }
 
-    override fun clearAttachment(): ActionResult {
+    override fun clearAttachment(index: Int): ActionResult {
         draftKey ?: return ActionResult.Inapplicable
-        if (DraftRepo.lookupDraft(draftKey)?.auxState?.attachment == null) {
-            return ActionResult.Inapplicable
-        }
-        return DraftRepo.update(draftKey) {
-            if (it.attachment == null) {
-                it
-            } else {
-                it.copy(
-                    attachment = null,
-                    type = it.type.takeIf { it != DraftType.ATTACHMENT } ?: DraftType.TEXT,
-                )
-            }
-        }.orActionInapplicable()
+        return DraftRepo.update(draftKey) { it.removeFile(index) }.orActionInapplicable()
     }
 
     override fun clearComposer(clearHistory: Boolean): ActionResult {
@@ -1728,32 +1765,15 @@ class ConversationViewModel(
         }
     }
 
-    private fun Result<MediaUploadHandler>.scheduleAttachmentCleanup(
-        attachment: Attachment,
-        uploaded: File,
-    ): Result<MediaUploadHandler> = also { result ->
-        // Our copy without location, if one was needed
-        val copy = uploaded.takeIf { it != attachment.fileOrNull }
-        if (copy != null || attachment.isFileAppOwned) {
-            GlobalActionsScope.launch(Dispatchers.IO) {
-                // The upload can be awaited only once
-                val uploadHandler = result.getOrNull()
-                uploadHandler?.await()?.onFailure { log.w("Failed to upload attachment in $roomId", it) }
-                copy?.parentFile?.deleteRecursively()
-                if (uploadHandler != null && attachment.isFileAppOwned) attachment.fileOrNull?.parentFile?.delete()
-            }
-        }
-    }
-
-    override fun attachFile(context: ActionContext, path: String): Boolean {
-        val file = try {
-            File(URI(path))
+    override fun attachFiles(context: ActionContext, paths: List<String>): Boolean {
+        val files = try {
+            paths.map { FilePickerResult(File(URI(it))) }
         } catch (e: Exception) {
-            log.w("Failed to parse file uri: $path", e)
+            log.w("Failed to parse file URI", e)
             return false
         }
         return context.addAttachmentAsync {
-            loadAttachmentFileIntoComposer(file)
+            loadFiles(files)
         } is ActionResult.Success
     }
 
@@ -2072,25 +2092,25 @@ class ConversationViewModel(
 
                 Action.Conversation.ComposeMessage -> {
                     updateDraftAndFocus {
-                        it.copy(type = DraftType.TEXT, editEventId = null, initialBody = "", attachment = null)
+                        it.copy(type = DraftType.TEXT, editEventId = null, initialBody = "", attachments = emptyList())
                     }
                 }
 
                 Action.Conversation.ComposeNotice -> {
                     updateDraftAndFocus {
-                        it.copy(type = DraftType.NOTICE, editEventId = null, initialBody = "", attachment = null)
+                        it.copy(type = DraftType.NOTICE, editEventId = null, initialBody = "", attachments = emptyList())
                     }
                 }
 
                 Action.Conversation.ComposeEmote -> {
                     updateDraftAndFocus {
-                        it.copy(type = DraftType.EMOTE, editEventId = null, initialBody = "", attachment = null)
+                        it.copy(type = DraftType.EMOTE, editEventId = null, initialBody = "", attachments = emptyList())
                     }
                 }
 
                 Action.Conversation.ComposeSticker -> {
                     updateDraftAndFocus {
-                        it.copy(type = DraftType.STICKER, editEventId = null, initialBody = "", attachment = null)
+                        it.copy(type = DraftType.STICKER, editEventId = null, initialBody = "", attachments = emptyList())
                     }
                 }
 
@@ -2102,7 +2122,7 @@ class ConversationViewModel(
                             customEventType = eventType,
                             editEventId = null,
                             initialBody = "",
-                            attachment = null
+                            attachments = emptyList()
                         )
                     }
                     if (auxResult is ActionResult.Success) {
@@ -2149,7 +2169,7 @@ class ConversationViewModel(
                                 stateKey = stateKey,
                                 editEventId = null,
                                 initialBody = initialState ?: "",
-                                attachment = null
+                                attachments = emptyList()
                             )
                         }
                         if (auxResult is ActionResult.Success) {
@@ -2232,11 +2252,10 @@ class ConversationViewModel(
                     val clip = platformGetClipboardEntry(platformContext)
                     val files = clip?.readClipboardFiles().orEmpty()
                     when {
-                        files.size > 1 -> ActionResult.Inapplicable
-                        files.size == 1 -> addAttachmentAsync {
-                            loadAttachmentFileIntoComposer(files[0])
+                        files.isNotEmpty() -> addAttachmentAsync {
+                            loadFiles(files.map { FilePickerResult(it) })
                         }
-                        clip != null && clip.hasClipboardAttachment() -> pasteAttachment(this, clip::readClipboardAttachment)
+                        clip != null && clip.hasClipboardAttachment() -> pasteAttachment(this, clip::readClipboardAttachments)
                         else -> ActionResult.Inapplicable
                     }
                 }
@@ -2509,9 +2528,8 @@ class ConversationViewModel(
         return ActionResult.Success()
     }
 
-    override fun pasteAttachment(context: ActionContext, read: () -> ClipboardAttachment?) = context.addAttachmentAsync {
-        val attachment = read() ?: return@addAttachmentAsync ActionResult.Inapplicable
-        loadAttachmentFileIntoComposer(attachment.file, attachment.mimeType, isFileAppOwned = true)
+    override fun pasteAttachment(context: ActionContext, read: () -> List<ClipboardAttachment>) = context.addAttachmentAsync {
+        loadFiles(read().map { FilePickerResult(it.file, it.mimeType, true) })
     }
 
     override fun launchAttachmentPicker(context: ActionContext) = context.addAttachmentAsync(
@@ -2524,49 +2542,28 @@ class ConversationViewModel(
         if (fileResult.isFailure) {
             return@addAttachmentAsync fileResult.toActionResult()
         }
-        val selectedFile = fileResult.getOrNull()
-        return@addAttachmentAsync try {
-            if (selectedFile != null) {
-                loadAttachmentFileIntoComposer(
-                    file = selectedFile.file,
-                    mimeType = selectedFile.mimeType,
-                    isFileAppOwned = selectedFile.isAppOwned,
-                )
-            } else {
-                log.d("Attachment selection cancelled")
-                ActionResult.Success()
-            }
-        } catch (t: Throwable) {
-            log.e("Failed to open native file picker", t)
-            ActionResult.Failure("Failed to open native file picker")
-        }
+        loadFiles(fileResult.getOrNull().orEmpty())
     }
 
-    private suspend fun loadAttachmentFileIntoComposer(
-        file: File,
-        mimeType: String? = null,
-        isFileAppOwned: Boolean = false,
-    ): ActionResult {
+    private suspend fun loadFiles(files: List<FilePickerResult>): ActionResult {
         var attached = false
         try {
-            return withContext(Dispatchers.IO) {
-                draftKey ?: return@withContext ActionResult.Inapplicable
-                val attachment = buildAttachmentForFile(file, mimeType, isFileAppOwned)
-                    ?: return@withContext ActionResult.Failure("File does not exist: ${file.absolutePath}")
-                ensureActive()
-                attached = DraftRepo.update(draftKey) {
-                    it.copy(
-                        attachment = attachment,
-                        type = DraftType.ATTACHMENT,
-                        editEventId = null,
-                    )
-                }
-                attached.orActionInapplicable()
+            if (files.isEmpty()) return ActionResult.Success()
+            draftKey ?: return ActionResult.Inapplicable
+            val current = DraftRepo.lookupDraft(draftKey)?.auxState ?: DraftAuxState()
+            if (current.editEventId != null) return ActionResult.Inapplicable
+            if (current.attachments.size + files.size > MAX_ATTACHMENTS) {
+                return ActionResult.Failure(ATTACHMENT_LIMIT_MESSAGE)
             }
+            val additions = files.map {
+                buildAttachmentForFile(it.file, it.mimeType, it.isAppOwned)
+                    ?: return ActionResult.Failure("Cannot attach ${it.file.name}")
+            }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            attached = DraftRepo.update(draftKey) { it.addFiles(additions) }
+            return attached.orActionInapplicable()
         } finally {
-            if (isFileAppOwned && !attached) {
-                file.parentFile?.deleteRecursively()
-            }
+            if (!attached) files.filter { it.isAppOwned }.forEach { it.file.parentFile?.deleteRecursively() }
         }
     }
 
@@ -3071,7 +3068,7 @@ class ConversationViewModel(
                             it.copy(
                                 inReplyTo = inReplyTo,
                                 type = DraftType.REACTION,
-                                attachment = null,
+                                attachments = emptyList(),
                                 editEventId = null,
                             )
                         }
@@ -3413,7 +3410,7 @@ class ConversationViewModel(
                     }
 
                     Action.Event.RetrySend -> {
-                        val sendHandle = event.sendHandleProvider() ?: return@run ActionResult.Inapplicable
+                        val sendHandle = event.sendHandleProvider() ?: return@run ActionResult.Failure("Cannot retry this message")
                         // NowMe: a plain retry fails forever when a verified recipient has an unverified device.
                         val unsigned = event.localSendState as? LocalEventSendState.Failed.VerifiedUserHasUnsignedDevice
                         val room = joinedRoom.value
@@ -3433,7 +3430,7 @@ class ConversationViewModel(
                                     "sendRetry",
                                     notifyProcessing = true
                                 ) {
-                                    room.ignoreDeviceTrustAndResend(unsigned.devices, sendHandle).toActionResult()
+                                    retryWithFeedback(event, room) { room.ignoreDeviceTrustAndResend(unsigned.devices, sendHandle) }
                                 }
                             }
                         } else {
@@ -3444,7 +3441,7 @@ class ConversationViewModel(
                                 "sendRetry",
                                 notifyProcessing = true
                             ) {
-                                sendHandle.retry().toActionResult()
+                                retryWithFeedback(event, room) { sendHandle.retry() }
                             }
                         }
                     }

@@ -1,12 +1,16 @@
 package chat.schildi.revenge.model.conversation
 
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.lib.preferences.safeLookup
+import chat.schildi.lib.preferences.toComposerFormatOrDefault
+import chat.schildi.matrixsdk.RoomFeaturesEvent
 import chat.schildi.matrixsdk.ScTimelineFilterSettings
 import chat.schildi.resources.ComposableStringHolder
 import chat.schildi.resources.toStringHolder
@@ -21,6 +25,8 @@ import chat.schildi.revenge.actions.FlatMergedKeyboardActionProvider
 import chat.schildi.revenge.actions.FocusRole
 import chat.schildi.revenge.actions.KeyboardActionProvider
 import chat.schildi.revenge.actions.RoomContextSuggestionsProvider
+import chat.schildi.revenge.actions.UserIdSuggestion
+import chat.schildi.revenge.actions.UserIdSuggestionsProvider
 import chat.schildi.revenge.actions.execute
 import chat.schildi.revenge.actions.launchActionAsync
 import chat.schildi.revenge.actions.openAttachment
@@ -28,12 +34,14 @@ import chat.schildi.revenge.actions.orActionValidationError
 import chat.schildi.revenge.actions.platformHasUserFacingFilePaths
 import chat.schildi.revenge.actions.platformPersistDownload
 import chat.schildi.revenge.actions.toActionResult
+import chat.schildi.revenge.compose.util.insertAtCursor
 import chat.schildi.revenge.config.keybindings.Action
 import chat.schildi.revenge.config.keybindings.ActionArgumentPrimitive
 import chat.schildi.revenge.config.keybindings.KeyTrigger
 import chat.schildi.revenge.media.MediaDownloadRepo
-import chat.schildi.revenge.model.ScopedRoomId
-import chat.schildi.revenge.model.DraftAuxState
+import chat.schildi.revenge.model.ComposerSuggestion
+import chat.schildi.revenge.model.ComposerSuggestionsProvider
+import chat.schildi.revenge.model.ComposerSuggestionsState
 import chat.schildi.revenge.model.DraftKey
 import chat.schildi.revenge.model.DraftRepo
 import chat.schildi.revenge.model.DraftStateWrapper
@@ -41,13 +49,20 @@ import chat.schildi.revenge.model.DraftType
 import chat.schildi.revenge.model.LoadCheckPoint
 import chat.schildi.revenge.model.LoadStateHolder
 import chat.schildi.revenge.model.RoomActionProvider
+import chat.schildi.revenge.model.RoomFeatures.allowRoomMentions
+import chat.schildi.revenge.model.RoomFeatures.toSupportedMarkdownFeatures
+import chat.schildi.revenge.model.ScopedRoomId
 import chat.schildi.revenge.model.ShowMediaPolicy
 import chat.schildi.revenge.model.UserActionProvider
 import chat.schildi.revenge.model.asCheckpointLoadedOrFailed
 import chat.schildi.revenge.model.asCheckpointLoadedOrPending
+import chat.schildi.revenge.model.getCurrentCompletionEntity
+import chat.schildi.revenge.model.intentionalMentions
 import chat.schildi.revenge.model.shouldApplyMediaPolicy
+import chat.schildi.revenge.model.toFormattedDraft
 import chat.schildi.revenge.preferences.RevengePrefs
 import chat.schildi.revenge.toPrettyJson
+import chat.schildi.revenge.util.ScJson
 import chat.schildi.revenge.util.combine
 import chat.schildi.revenge.util.flowClosable
 import chat.schildi.revenge.util.tryOrNull
@@ -55,6 +70,7 @@ import co.touchlab.kermit.Logger
 import com.beeper.android.messageformat.MatrixFormatInteractionState
 import com.beeper.android.messageformat.composer.MatrixMarkdownTextFieldState
 import com.beeper.android.messageformat.composer.messageClipEntry
+import com.beeper.android.messageformat.markdown.MarkdownFeature
 import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -62,6 +78,8 @@ import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.room.CreateTimelineParams
+import chat.schildi.revenge.GlobalActionsScope
+import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.room.MessageEventType
 import io.element.android.libraries.matrix.api.room.RoomMember
@@ -77,6 +95,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.FileMessageTy
 import io.element.android.libraries.matrix.api.timeline.item.event.GalleryMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.ImageMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.InReplyTo
+import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.LocationMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageFormat
@@ -94,6 +113,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageT
 import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.formattedBody
 import io.element.android.libraries.matrix.api.timeline.item.event.getDisambiguatedDisplayName
+import java.util.IdentityHashMap
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
@@ -103,13 +123,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.plus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -119,21 +135,26 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.yield
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_redact
 import shire.res.generated.resources.action_redact_event_by_sender_prompt
 import shire.res.generated.resources.action_redact_event_prompt
 import shire.res.generated.resources.action_redact_message_by_sender_prompt
 import shire.res.generated.resources.action_redact_message_prompt
+import shire.res.generated.resources.action_send_anyway
 import shire.res.generated.resources.command_copy_name_event_source
 import shire.res.generated.resources.command_copy_name_formatted_message_content
 import shire.res.generated.resources.command_copy_name_message_content
@@ -141,9 +162,9 @@ import shire.res.generated.resources.command_copy_name_mxc
 import shire.res.generated.resources.command_copy_name_url
 import shire.res.generated.resources.dual_title_format_colon
 import shire.res.generated.resources.reply_thread_title
+import shire.res.generated.resources.send_unverified_prompt
 import shire.res.generated.resources.toast_attachment_download_path_success
 import shire.res.generated.resources.toast_attachment_download_success
-import java.util.IdentityHashMap
 
 // RustTimeline requests 50 events per page. Further batches require a user action.
 internal const val REPLY_FORWARD_PAGES = 100
@@ -154,25 +175,40 @@ enum class ReplyPlaceholderReason {
     UNDECRYPTABLE,
 }
 
-sealed interface ReplyThreadItem {
-    val eventId: EventId
-    val depth: Int
-    val isFocus: Boolean
+internal fun ReplyTreeRow.inReplyScope(focusDepth: Int) = !isMissing && depth >= focusDepth
 
-    fun clampedIndentDepth(): Int = depth.coerceIn(0, REPLY_THREAD_MAX_INDENT_DEPTH)
+internal fun isConfirmedEcho(eventId: EventId?, sendState: LocalEventSendState?, confirmed: Set<EventId>) =
+    eventId == null && sendState is LocalEventSendState.Sent && sendState.eventId in confirmed
+
+sealed interface ReplyThreadItem {
+    val eventId: EventId?
+    val row: ReplyTreeRow
+    val isFocus: Boolean get() = row.isFocus
+
+    val canReply: Boolean get() = when (this) {
+        is Placeholder -> false
+        is TimelineEvent -> eventId != null && row.inReplyScope(focusDepth) && event.canBeRepliedTo &&
+            event.content !is RedactedContent && event.content !is UnableToDecryptContent && event.threadInfo() == null
+        // Only the focus and its ancestors can be fetched outside the timeline.
+        is FetchedEvent -> isFocus && when (content) {
+            is MessageContent -> content.threadInfo == null
+            is StickerContent -> content.threadInfo == null
+            is PollContent -> content.threadInfo == null
+            else -> false
+        }
+    }
 
     data class TimelineEvent(
-        override val eventId: EventId,
-        override val depth: Int,
-        override val isFocus: Boolean,
+        val focusDepth: Int,
+        override val eventId: EventId?,
+        override val row: ReplyTreeRow,
         val event: EventTimelineItem,
         val messageMetadata: MessageMetadata?,
     ) : ReplyThreadItem
 
     data class FetchedEvent(
         override val eventId: EventId,
-        override val depth: Int,
-        override val isFocus: Boolean,
+        override val row: ReplyTreeRow,
         val content: EventContent,
         val messageMetadata: MessageMetadata?,
         val senderId: UserId,
@@ -184,8 +220,7 @@ sealed interface ReplyThreadItem {
 
     data class Placeholder(
         override val eventId: EventId,
-        override val depth: Int,
-        override val isFocus: Boolean,
+        override val row: ReplyTreeRow,
         val reason: ReplyPlaceholderReason,
         val senderId: UserId?,
         val timestamp: Long?,
@@ -327,6 +362,9 @@ class ReplyThreadViewModel(
                 canPingRoom = it.canOwnUserTriggerRoomNotification(),
             )
         } ?: flowOf(null)
+    }.combine(roomInfo) { permissions, info ->
+        if (info?.currentUserMembership == CurrentUserMembership.JOINED && info.successorRoom == null) permissions
+        else permissions?.copy(canSendMessages = false)
     }.stateIn(loadingScope, SharingStarted.Eagerly, null)
 
     private val bridgeInfo = roomInfo.map { info ->
@@ -354,6 +392,134 @@ class ReplyThreadViewModel(
         roomId = roomId,
         peekRoom = { joinedRoomFlow.value },
     )
+
+    private val roomFeatures = joinedRoomFlow.map { room ->
+        room?.getRawState("com.beeper.room_features")?.getOrNull()?.singleOrNull()?.let {
+            tryOrNull { ScJson.decodeFromString<RoomFeaturesEvent>(it) }?.content
+        }
+    }
+    val roomMarkdownFeatures = roomFeatures.map { roomFeatures ->
+        roomFeatures?.formatting?.toSupportedMarkdownFeatures() ?: MarkdownFeature.ALL
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, MarkdownFeature.ALL)
+    val canPingRoom = combine(
+        roomFeatures.map { it?.formatting?.allowRoomMentions() ?: true },
+        roomPermissions.map { it?.canPingRoom ?: true },
+        Boolean::and,
+    ).stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    internal val composer = MutableStateFlow(ReplyComposer(focusEventId, DraftStateWrapper()))
+    private val completions = ComposerSuggestionsProvider(
+        queryFlow = composer.flatMapLatest { snapshotFlow { it.draft.snapshot() } },
+        userIdSuggestionsProvider = object : UserIdSuggestionsProvider {
+            override val userIdInRoomSuggestions = roomMembersById.map { members ->
+                members.values.map { UserIdSuggestion(it.userId, it.displayName, it.membership) }
+            }
+        },
+        canPingRoomFlow = canPingRoom,
+        imagePackFlow = flowOf(null),
+        recentEmojiFlow = flowOf(emptyList()),
+    )
+    val suggestions = completions.suggestionsState.stateIn(viewModelScope, SharingStarted.Eagerly, ComposerSuggestionsState())
+
+    fun confirmSuggestion(suggestion: ComposerSuggestion) {
+        val current = composer.value
+        if (current.sending || suggestion !in suggestions.value.suggestions) return
+        val range = current.draft.snapshot().getCurrentCompletionEntity() ?: return
+        val field = current.draft.textFieldState
+        val entity = suggestion.buildDraftEntity
+        val space = if (suggestion.shouldAppendSpace) " " else ""
+        if (entity == null) {
+            field.edit { replace(range.start, range.end, suggestion.value + space) }
+        } else {
+            field.insertEntity(
+                replaced = TextRange(range.start, range.end),
+                visibleText = suggestion.value, entity = entity, textAfter = space,
+            )
+        }
+    }
+
+    internal val focusRequest = MutableStateFlow(0L)
+
+    private fun canReplyTo(id: EventId) = roomPermissions.value?.canSendMessages == true &&
+        state.value?.items?.any { it.eventId == id && it.canReply } == true
+
+    fun selectReply(id: EventId): Boolean {
+        val current = composer.value
+        if (current.sending || !canReplyTo(id)) return false
+        if (!composer.compareAndSet(current, current.select(id))) return false
+        focusRequest.update { it + 1 }
+        return true
+    }
+
+    internal fun sendReply(current: ReplyComposer<DraftStateWrapper>) {
+        val pending = current.begin() ?: return
+        if (!canReplyTo(current.target)) return
+        val client = clientFlow.value ?: return
+        val format = scPreferencesStore.getCachedOrDefaultValue(ScPrefs.PREFERRED_MESSAGE_FORMAT).toComposerFormatOrDefault()
+        val features = roomMarkdownFeatures.value
+        if (!composer.compareAndSet(current, pending)) return
+        val draft = current.draft.snapshot()
+        if (draft.isEmpty() || draft.bodyValidationError() != null) {
+            composer.compareAndSet(pending, current)
+            return
+        }
+        // Own the room until the single send completes, even after navigation.
+        GlobalActionsScope.launch(Dispatchers.IO) {
+            var accepted = false
+            try {
+                val text = draft.textContent.toFormattedDraft(format, features)
+                checkNotNull(client.getJoinedRoom(roomId, ScTimelineFilterSettings.IncludeAll)).use { room ->
+                    room.liveTimeline.replyMessage(
+                        repliedToEventId = pending.target,
+                        body = text.body,
+                        htmlBody = text.formattedBody,
+                        plaintext = text.formattedBody == null,
+                        intentionalMentions = text.intentionalMentions,
+                    ).getOrThrow()
+                    accepted = true
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.w(e) { "Reply send failed" }
+            } finally {
+                composer.compareAndSet(pending, pending.finish(accepted) { DraftStateWrapper() })
+            }
+        }
+    }
+
+    internal fun composerKeys(latest: () -> ReplyComposer<DraftStateWrapper>): KeyboardActionProvider<Action.Conversation> = object : KeyboardActionProvider<Action.Conversation> {
+        override fun getPossibleActions() = setOf(
+            Action.Conversation.ComposerSend, Action.Conversation.ComposerInsertAtCursor,
+            Action.Conversation.ComposerSuggestionApplySelected, Action.Conversation.ComposerSuggestionFocusNext,
+            Action.Conversation.ComposerSuggestionFocusPrevious,
+        )
+        override fun ensureActionType(action: Action) = action as? Action.Conversation
+        override fun handleNavigationModeEvent(context: ActionContext, key: KeyTrigger) =
+            context.keybindingConfig?.conversation?.execute(context, key, ::handleAction) ?: ActionResult.NoMatch
+
+        override fun handleAction(context: ActionContext, action: Action.Conversation, args: List<String>): ActionResult {
+            val current = latest()
+            if (current.sending || current != composer.value) return ActionResult.Inapplicable
+            val options = suggestions.value
+            when (action) {
+                Action.Conversation.ComposerSend -> sendReply(current)
+                Action.Conversation.ComposerInsertAtCursor ->
+                    current.draft.textFieldState.insertAtCursor(args.firstOrNull() ?: return ActionResult.Inapplicable)
+                Action.Conversation.ComposerSuggestionApplySelected ->
+                    confirmSuggestion(options.selectedSuggestion ?: return ActionResult.Inapplicable)
+                Action.Conversation.ComposerSuggestionFocusNext, Action.Conversation.ComposerSuggestionFocusPrevious -> {
+                    if (options.suggestions.isEmpty()) return ActionResult.Inapplicable
+                    val direction = if (action == Action.Conversation.ComposerSuggestionFocusNext) 1 else -1
+                    val index = options.selectedSuggestion?.let { options.suggestions.indexOf(it) } ?: -1
+                    completions.currentSelection.value = options.suggestions.getOrNull((index + direction).mod(options.suggestions.size + 1))
+                }
+                else -> return ActionResult.Inapplicable
+            }
+            return ActionResult.Success()
+        }
+    }
+
     val roomActionProvider = RoomActionProvider(
         sessionId = sessionId,
         roomId = roomId,
@@ -364,30 +530,20 @@ class ReplyThreadViewModel(
 
     private val timelineSource: StateFlow<ReplyTimelineSource?> = joinedRoomFlow.map { room ->
         room ?: return@map null
-        val inLive = try {
-            room.liveTimeline.isEventLoaded(focusEventId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.w(e) { "Could not check live timeline, trying focused timeline" }
-            false
-        }
-        val source = if (inLive) {
-            ReplyTimelineSource(room.liveTimeline, isLive = true, owned = false)
+        // Never rely on the live timeline alone, even if it holds the event now: once the conversation
+        // screen is gone the SDK shrinks it to the newest events, dropping the focus and its replies.
+        val focused = room.createTimeline(
+            CreateTimelineParams.Focused(focusEventId),
+            ScTimelineFilterSettings.IncludeAll,
+        ).onFailure {
+            if (it is CancellationException) throw it
+            _loadFailed.value = true
+            log.w(it) { "Failed to create focused timeline for $focusEventId; falling back to live timeline" }
+        }.getOrNull()
+        val source = if (focused != null) {
+            ReplyTimelineSource(focused, isLive = false, liveTail = room.liveTimeline, owned = true)
         } else {
-            val focused = room.createTimeline(
-                CreateTimelineParams.Focused(focusEventId),
-                ScTimelineFilterSettings.IncludeAll,
-            ).onFailure {
-                if (it is CancellationException) throw it
-                _loadFailed.value = true
-                log.w(it) { "Failed to create focused timeline for $focusEventId; falling back to live timeline" }
-            }.getOrNull()
-            if (focused != null) {
-                ReplyTimelineSource(focused, isLive = false, liveTail = room.liveTimeline, owned = true)
-            } else {
-                ReplyTimelineSource(room.liveTimeline, isLive = true, owned = false)
-            }
+            ReplyTimelineSource(room.liveTimeline, isLive = true, owned = false)
         }
         loadStateHolder.set(LoadCheckPoint.Timeline, source.asCheckpointLoadedOrPending())
         source
@@ -434,7 +590,7 @@ class ReplyThreadViewModel(
 
         val nextCache = IdentityHashMap<MatrixTimelineItem, MessageMetadata>()
         val nextParents = IdentityHashMap<MatrixTimelineItem, EventId?>()
-        val timelineEventsById = HashMap<EventId, MatrixTimelineItem.Event>()
+        val timelineEventsById = HashMap<String, MatrixTimelineItem.Event>()
         val nodes = LinkedHashMap<String, ReplyTreeInput>()
 
         for ((id, ancestor) in ancestors) {
@@ -446,16 +602,20 @@ class ReplyThreadViewModel(
             )
         }
 
+        val confirmed = timelineItems.orEmpty().mapNotNullTo(hashSetOf()) { (it as? MatrixTimelineItem.Event)?.eventId }
         timelineItems.orEmpty().forEachIndexed { index, item ->
             val evItem = item as? MatrixTimelineItem.Event ?: return@forEachIndexed
-            val eventId = evItem.eventId ?: return@forEachIndexed
+            if (isConfirmedEcho(evItem.eventId, evItem.event.localSendState, confirmed)) return@forEachIndexed
+            // A transaction key is only for tree identity. Never pass it to an event action.
+            val key = evItem.eventId?.value ?: evItem.transactionId?.let { "txn/${it.value}" }
+                ?: return@forEachIndexed
             if (index % 128 == 0) currentCoroutineContext().ensureActive()
             val parentId = if (parentCache.containsKey(item)) parentCache[item] else evItem.event.replyParent()
             nextParents[item] = parentId
-            timelineEventsById[eventId] = evItem
-            nodes[eventId.value] = ReplyTreeInput(
-                eventId = eventId.value,
-                parentId = parentId?.value ?: nodes[eventId.value]?.parentId,
+            timelineEventsById[key] = evItem
+            nodes[key] = ReplyTreeInput(
+                eventId = key,
+                parentId = parentId?.value ?: nodes[key]?.parentId,
                 timestamp = evItem.event.timestamp,
                 timelineOrder = index,
             )
@@ -463,25 +623,26 @@ class ReplyThreadViewModel(
         parentCache = nextParents
 
         val rows = buildReplyThreadTree(focusEventId.value, nodes)
+        val focusDepth = rows.first { it.isFocus }.depth
         val rendered = rows.map { row ->
-            val id = EventId(row.eventId)
-            val live = timelineEventsById[id]
-            when {
-                live != null -> ReplyThreadItem.TimelineEvent(
-                    eventId = id,
-                    depth = row.depth,
-                    isFocus = row.isFocus,
+            val live = timelineEventsById[row.eventId]
+            if (live != null) {
+                ReplyThreadItem.TimelineEvent(
+                    focusDepth = focusDepth,
+                    eventId = live.eventId,
+                    row = row,
                     event = live.event,
                     messageMetadata = (metadataCache[live] ?: live.event.content.messageMetadata(
                         MessageFormatDefaults.parser,
                         MessageFormatDefaults.parseStyle,
                     )).also { nextCache[live] = it },
                 )
-                else -> when (val ancestor = ancestors[id]) {
+            } else {
+                val id = EventId(row.eventId)
+                when (val ancestor = ancestors[id]) {
                     is ResolvedAncestor.Loaded -> ReplyThreadItem.FetchedEvent(
                         eventId = id,
-                        depth = row.depth,
-                        isFocus = row.isFocus,
+                        row = row,
                         content = ancestor.content,
                         messageMetadata = ancestor.messageMetadata,
                         senderId = ancestor.senderId,
@@ -492,16 +653,14 @@ class ReplyThreadViewModel(
                     )
                     is ResolvedAncestor.Placeholder -> ReplyThreadItem.Placeholder(
                         eventId = id,
-                        depth = row.depth,
-                        isFocus = row.isFocus,
+                        row = row,
                         reason = ancestor.reason,
                         senderId = ancestor.senderId,
                         timestamp = ancestor.timestamp,
                     )
                     null -> ReplyThreadItem.Placeholder(
                         eventId = id,
-                        depth = row.depth,
-                        isFocus = row.isFocus,
+                        row = row,
                         reason = ReplyPlaceholderReason.MISSING,
                         senderId = null,
                         timestamp = null,
@@ -511,6 +670,7 @@ class ReplyThreadViewModel(
         }.toImmutableList()
 
         metadataCache = nextCache
+        log.d { "Thread items: loaded=${timelineItems?.size} focusLoaded=${focusEventId.value in timelineEventsById} rows=${rows.size} live=${source?.isLive}" }
         val hasUnresolvedMissingAncestor = !ancestorLoad.initialChecked &&
             rows.any { it.isMissing && EventId(it.eventId) !in ancestors }
         val isLive = source?.isLive == true
@@ -804,11 +964,70 @@ class ReplyThreadViewModel(
         )
     }
 
+    private fun localActions(event: EventTimelineItem): KeyboardActionProvider<Action.Event> = object : KeyboardActionProvider<Action.Event> {
+        override fun getPossibleActions() = if (event.localSendState is LocalEventSendState.Failed) {
+            setOf(Action.Event.RetrySend)
+        } else emptySet()
+        override fun ensureActionType(action: Action) = action as? Action.Event
+        override fun handleNavigationModeEvent(context: ActionContext, key: KeyTrigger) =
+            context.keybindingConfig?.event?.execute(context, key, ::handleAction) ?: ActionResult.NoMatch
+
+        override fun handleAction(context: ActionContext, action: Action.Event, args: List<String>): ActionResult =
+            context.run {
+                if (roomPermissions.value?.canSendMessages == false) {
+                    return@run ActionResult.Failure("Sending is forbidden")
+                }
+                if (action !in getPossibleActions()) {
+                    return@run ActionResult.Inapplicable
+                }
+                when (action) {
+                    Action.Event.RetrySend -> {
+                        val sendHandle = event.sendHandleProvider() ?: return@run ActionResult.Failure("Cannot retry this message")
+                        // NowMe: a plain retry fails forever when a verified recipient has an unverified device.
+                        val unsigned = event.localSendState as? LocalEventSendState.Failed.VerifiedUserHasUnsignedDevice
+                        val room = joinedRoomFlow.value
+                        if (unsigned != null && room != null) {
+                            context.withCriticalActionConfirmation(
+                                prompt = Res.string.send_unverified_prompt.toStringHolder(
+                                    unsigned.devices.entries.joinToString { (user, devices) ->
+                                        "${user.value} (${devices.joinToString { it.value }})"
+                                    }.toStringHolder()
+                                ),
+                                confirmText = Res.string.action_send_anyway.toStringHolder(),
+                            ) {
+                                launchActionAsync(
+                                    "sendRetry",
+                                    viewModelScope,
+                                    Dispatchers.IO,
+                                    "sendRetry",
+                                    notifyProcessing = true
+                                ) {
+                                    retryWithFeedback(event, room) { room.ignoreDeviceTrustAndResend(unsigned.devices, sendHandle) }
+                                }
+                            }
+                        } else {
+                            launchActionAsync(
+                                "sendRetry",
+                                viewModelScope,
+                                Dispatchers.IO,
+                                "sendRetry",
+                                notifyProcessing = true
+                            ) {
+                                retryWithFeedback(event, room) { sendHandle.retry() }
+                            }
+                        }
+                    }
+
+                    else -> ActionResult.Inapplicable
+                }
+            }
+    }
+
     private fun getEventKeyboardActionProvider(
         item: ReplyThreadItem,
         formatInteractionState: MatrixFormatInteractionState?,
     ): KeyboardActionProvider<Action.Event> {
-        val eventId = item.eventId
+        val eventId = item.eventId ?: return localActions((item as ReplyThreadItem.TimelineEvent).event)
         val content: EventContent? = when (item) {
             is ReplyThreadItem.TimelineEvent -> item.event.content
             is ReplyThreadItem.FetchedEvent -> item.content
@@ -844,14 +1063,13 @@ class ReplyThreadViewModel(
             tryOrNull { EventOrTransactionId.from(it.eventId, it.transactionId) }
         } ?: EventOrTransactionId.Event(eventId)
 
-        // Normal-chat DraftKey (threadId = null): replies from here ALWAYS go to the normal chat, never m.thread.
-        val normalChatDraftKey = DraftKey(sessionId, roomId, threadId = null)
-
         return object : KeyboardActionProvider<Action.Event> {
             override fun getPossibleActions(): Set<Action.Event> {
                 val actions = mutableSetOf(Action.Event.FocusEvent, Action.Event.CopyEventId)
-                if (content is MessageContent) {
+                if (item.canReply && roomPermissions.value?.canSendMessages == true) {
                     actions += Action.Event.ComposeReply
+                }
+                if (content is MessageContent) {
                     actions += Action.Event.ComposeReaction
                     actions += Action.Event.CopyContent
                     if (content.formattedBody() != null) actions += Action.Event.CopyFormattedBody
@@ -907,31 +1125,14 @@ class ReplyThreadViewModel(
                     }
 
                     Action.Event.ComposeReply -> {
-                        if (content == null || senderId == null || senderProfile == null) {
+                        if (content == null || content is RedactedContent || !selectReply(eventId)) {
                             return@run ActionResult.Inapplicable
                         }
-                        if (DraftRepo.isSendInProgress(normalChatDraftKey)) {
-                            return@run ActionResult.Inapplicable
-                        }
-                        val inReplyTo = InReplyTo.Ready(
-                            eventId = eventId,
-                            content = content,
-                            senderId = senderId,
-                            senderProfile = senderProfile,
-                        )
-                        DraftRepo.update(normalChatDraftKey) {
-                            it.copy(
-                                inReplyTo = inReplyTo,
-                                type = it.type.takeIf { t -> t != DraftType.REACTION } ?: DraftType.TEXT,
-                            )
-                        }
-                        composeIn.value = ScopedRoomId(sessionId, roomId)
-                        closeDestination()
-                        focusByRole(FocusRole.MESSAGE_COMPOSER)
                         ActionResult.Success()
                     }
 
                     Action.Event.ComposeReaction -> {
+                        val normalChatDraftKey = DraftKey(sessionId, roomId, threadId = null)
                         if (content == null || senderId == null || senderProfile == null) {
                             return@run ActionResult.Inapplicable
                         }
@@ -948,7 +1149,7 @@ class ReplyThreadViewModel(
                             it.copy(
                                 inReplyTo = inReplyTo,
                                 type = DraftType.REACTION,
-                                attachment = null,
+                                attachments = emptyList(),
                                 editEventId = null,
                             )
                         }

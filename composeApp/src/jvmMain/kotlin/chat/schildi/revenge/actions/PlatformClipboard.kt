@@ -31,13 +31,13 @@ internal expect fun ClipEntry.hasClipboardAttachment(): Boolean
 
 /**
  * Reads attachment content from the clipboard and writes it to an app-owned file.
- * Performs IO and must not run on the main thread. Returns null if nothing
+ * Performs IO and must not run on the main thread. Returns an empty list if nothing
  * attachable could be materialized.
  */
-internal expect fun ClipEntry.readClipboardAttachment(): ClipboardAttachment?
+internal expect fun ClipEntry.readClipboardAttachments(): List<ClipboardAttachment>
 
 @Composable
 internal expect fun Modifier.platformReceiveComposerContent(
     onPasteHtml: ((String) -> Unit)?,
-    onAttachment: (read: () -> ClipboardAttachment?) -> Boolean,
+    onAttachment: (read: () -> List<ClipboardAttachment>) -> Boolean,
 ): Modifier

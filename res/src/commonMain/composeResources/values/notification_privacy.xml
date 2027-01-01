@@ -1,5 +1,7 @@
 <!-- NowMe: notification privacy -->
 <resources>
+    <string name="pref_privacy">Privacy</string>
+    <string name="pref_report_failed_sends">Report failed sends to my account</string>
     <string name="pref_hide_notification_text">Hide message text in notifications</string>
     <string name="notification_hidden_message">New message</string>
     <string name="pref_remove_media_location">Remove location from photos and videos</string>

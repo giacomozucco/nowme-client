@@ -10,6 +10,7 @@
 package chat.schildi.revenge.matrix
 
 import io.element.android.libraries.matrix.api.MatrixClient
+import chat.schildi.lib.preferences.ScPreferencesStore
 import io.element.android.libraries.matrix.api.sync.SyncService
 import io.element.android.libraries.matrix.api.sync.SyncState
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,7 @@ private const val SEND_QUEUES_RETRY_DELAY_MILLIS = 500L
 
 class SendQueues(
     private val matrixClient: MatrixClient,
+    private val preferences: ScPreferencesStore,
     private val syncService: SyncService = matrixClient.syncService,
 ) {
     /**
@@ -33,6 +35,7 @@ class SendQueues(
      */
     @OptIn(FlowPreview::class)
     fun launchIn(coroutineScope: CoroutineScope = matrixClient.sessionCoroutineScope) {
+        observeFailures(matrixClient, preferences, coroutineScope)
         combine(
             syncService.syncState,
             matrixClient.sendQueueDisabledFlow().onEach { Timber.tag("SendQueues").d("Send queue disabled for room: $it") },

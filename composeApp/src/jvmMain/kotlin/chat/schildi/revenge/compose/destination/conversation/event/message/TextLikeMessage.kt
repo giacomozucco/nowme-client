@@ -4,7 +4,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -21,14 +26,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size as ComposeSize
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -40,13 +57,22 @@ import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.LocalMatrixBodyDrawStyle
 import chat.schildi.revenge.LocalMatrixBodyFormatter
 import chat.schildi.revenge.MessageFormatDefaults
+import chat.schildi.revenge.actions.FocusRole
+import chat.schildi.revenge.actions.InteractionAction
 import chat.schildi.revenge.actions.LocalKeyboardActionHandler
+import chat.schildi.revenge.actions.actionProvider
 import chat.schildi.revenge.compose.components.SelectionContainerUnlessTouch
+import chat.schildi.revenge.compose.focus.keyFocusable
 import chat.schildi.revenge.compose.media.rememberAnimatedImageTransform
 import chat.schildi.revenge.compose.media.imageLoader
 import chat.schildi.revenge.compose.util.EmojiUtil.containsOnlyEmojis
+import chat.schildi.revenge.model.conversation.LONG_MESSAGE_COLLAPSED_VISIBLE_LINES
+import chat.schildi.revenge.model.conversation.LongMessageDisplayState
 import chat.schildi.revenge.model.conversation.MessageMetadata
+import chat.schildi.revenge.model.conversation.collapsedHeightPx
+import chat.schildi.revenge.model.conversation.isLongEnoughToCollapse
 import chat.schildi.theme.LocalMessageStyle
+import chat.schildi.theme.scExposures
 import coil3.compose.LocalPlatformContext
 import coil3.compose.AsyncImagePainter
 import coil3.compose.SubcomposeAsyncImage
@@ -62,6 +88,7 @@ import com.beeper.android.messageformat.MatrixFormatInteractionState
 import com.beeper.android.messageformat.MatrixStyledFormattedText
 import com.beeper.android.messageformat.rememberMatrixFormatInteractionState
 import com.beeper.android.messageformat.toInlineContent
+import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.timeline.item.EventThreadInfo
 import io.element.android.libraries.matrix.api.timeline.item.event.BundledUrlPreview
@@ -71,6 +98,13 @@ import io.element.android.libraries.matrix.api.timeline.item.event.NoticeMessage
 import io.element.android.libraries.matrix.api.timeline.item.event.TextLikeMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.TextMessageType
 import io.element.android.libraries.matrixmedia.api.MediaRequestData
+import org.jetbrains.compose.resources.stringResource
+import shire.res.generated.resources.Res
+import shire.res.generated.resources.long_message_show_less
+import shire.res.generated.resources.long_message_show_less_a11y
+import shire.res.generated.resources.long_message_show_more
+import shire.res.generated.resources.long_message_show_more_a11y
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 private const val INLINE_IMG_MIN_WIDTH_DP = 16
@@ -89,6 +123,8 @@ fun TextLikeMessage(
     interactionState: MatrixFormatInteractionState?,
     modifier: Modifier = Modifier,
     allowBigEmojiOnly: Boolean = true,
+    eventId: EventId? = null,
+    isSending: Boolean = false,
 ) {
     val alpha = when (message) {
         is NoticeMessageType -> 0.7f
@@ -107,6 +143,8 @@ fun TextLikeMessage(
         allowBigEmojiOnly = allowBigEmojiOnly,
         outlined = message is EmoteMessageType,
         interactionState = interactionState ?: rememberMatrixFormatInteractionState(text),
+        eventId = eventId,
+        isSending = isSending,
     )
 }
 
@@ -124,15 +162,52 @@ fun TextLikeMessage(
     outlined: Boolean = false,
     textColor: Color = MaterialTheme.colorScheme.primary,
     interactionState: MatrixFormatInteractionState = rememberMatrixFormatInteractionState(text),
+    eventId: EventId? = null,
+    isSending: Boolean = false,
 ) {
     val textLayoutResult = remember { mutableStateOf<TextLayoutResult?>(null) }
+    val latestLayoutRef = remember { arrayOfNulls<TextLayoutResult>(1) }
+    val collapseState = LocalLongMessageCollapseState.current
+    val isNormalContext = LocalMessageRenderContext.current == MessageRenderContext.NORMAL
+    val eventKey = eventId?.value
+    val activeCollapseState = if (collapseState != null && isNormalContext && eventKey != null && collapseState.settingEnabled) {
+        collapseState
+    } else {
+        null
+    }
+    val potentialState by remember(activeCollapseState, eventKey, isSending) {
+        derivedStateOf {
+            if (activeCollapseState != null && eventKey != null) {
+                activeCollapseState.displayStateFor(
+                    eventId = eventKey,
+                    isLongEnough = true,
+                    isSending = isSending,
+                    isNormalRenderContext = true,
+                )
+            } else {
+                LongMessageDisplayState.NORMAL
+            }
+        }
+    }
+    val measuredLongState = remember(eventKey) { mutableStateOf(false) }
+    val showToggleForBubble = measuredLongState.value && (
+        potentialState == LongMessageDisplayState.COLLAPSED ||
+            potentialState == LongMessageDisplayState.EXPANDED
+        )
+
+    val fadeColor = when {
+        outlined -> MaterialTheme.colorScheme.background
+        isOwn -> MaterialTheme.scExposures.bubbleBgOutgoing
+        else -> MaterialTheme.scExposures.bubbleBgIncoming
+    }
+
     MessageBubble(
         isOwn = isOwn,
         timestamp = timestamp,
         modifier = modifier,
         outlined = outlined,
-        contentTextLayoutResult = textLayoutResult.value,
-        allowTimestampOverlay = text.allowTimestampOverlay(),
+        contentTextLayoutResult = if (showToggleForBubble) null else textLayoutResult.value,
+        allowTimestampOverlay = text.allowTimestampOverlay() && !showToggleForBubble,
     ) {
         inReplyTo?.let { ReplyContent(it, threadInfo) }
         urlPreview?.let {
@@ -144,16 +219,162 @@ fun TextLikeMessage(
             }
         }
         // Text selection only allowed if it doesn't interfere with other longpress context menu handling
-        SelectionContainerUnlessTouch {
-            TextLikeMessageContent(
-                text,
-                textColor = textColor,
-                allowBigEmojiOnly = allowBigEmojiOnly,
-                interactionState = interactionState,
-            ) {
-                textLayoutResult.value = it
+        if (activeCollapseState != null && eventKey != null) {
+            SubcomposeLayout { constraints ->
+                val textConstraints = constraints.copy(minHeight = 0)
+                val textPlaceable = subcompose("text") {
+                    Box(
+                        Modifier
+                            .clipToBounds()
+                            .layout { measurable, innerConstraints ->
+                                val placeable = measurable.measure(innerConstraints)
+                                val layoutResult = latestLayoutRef[0]
+                                val lineCount = layoutResult?.lineCount ?: 0
+                                val longEnough = isLongEnoughToCollapse(lineCount)
+                                if (longEnough && potentialState == LongMessageDisplayState.COLLAPSED) {
+                                    val targetHeight = collapsedHeightPx(
+                                        fullHeightPx = placeable.height,
+                                        lineCount = lineCount,
+                                        eighthLineBottomPx = eighthLineBottomPx(layoutResult),
+                                    )
+                                    layout(placeable.width, targetHeight) {
+                                        placeable.placeRelative(0, 0)
+                                    }
+                                } else {
+                                    layout(placeable.width, placeable.height) {
+                                        placeable.placeRelative(0, 0)
+                                    }
+                                }
+                            }
+                    ) {
+                        SelectionContainerUnlessTouch {
+                            TextLikeMessageContent(
+                                text,
+                                textColor = textColor,
+                                allowBigEmojiOnly = allowBigEmojiOnly,
+                                interactionState = interactionState,
+                            ) {
+                                latestLayoutRef[0] = it
+                                textLayoutResult.value = it
+                            }
+                        }
+                    }
+                }.first().measure(textConstraints)
+
+                val layoutResult = latestLayoutRef[0]
+                val longEnough = isLongEnoughToCollapse(layoutResult?.lineCount ?: 0)
+                if (measuredLongState.value != longEnough) {
+                    measuredLongState.value = longEnough
+                }
+                val collapsed = longEnough && potentialState == LongMessageDisplayState.COLLAPSED
+                val showButton = longEnough && (
+                    potentialState == LongMessageDisplayState.COLLAPSED ||
+                        potentialState == LongMessageDisplayState.EXPANDED
+                    )
+                val fadePlaceable = if (collapsed) {
+                    subcompose("fade") {
+                        Box(
+                            Modifier.drawWithContent {
+                                val fadeHeight = minOf(size.height * 0.45f, 28.dp.toPx())
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, fadeColor),
+                                        startY = size.height - fadeHeight,
+                                        endY = size.height,
+                                    ),
+                                    topLeft = Offset(0f, size.height - fadeHeight),
+                                    size = ComposeSize(size.width, fadeHeight),
+                                )
+                            }
+                        )
+                    }.first().measure(Constraints.fixed(textPlaceable.width, textPlaceable.height))
+                } else {
+                    null
+                }
+                val buttonPlaceable = if (showButton) {
+                    subcompose("button") {
+                        LongMessageToggleButton(
+                            expanded = !collapsed,
+                            onClick = { activeCollapseState.toggle(eventKey, expand = collapsed) },
+                        )
+                    }.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
+                } else {
+                    null
+                }
+                val width = maxOf(textPlaceable.width, buttonPlaceable?.width ?: 0)
+                val height = textPlaceable.height + (buttonPlaceable?.height ?: 0)
+                layout(width, height) {
+                    textPlaceable.placeRelative(0, 0)
+                    fadePlaceable?.placeRelative(0, 0)
+                    buttonPlaceable?.placeRelative(0, textPlaceable.height)
+                }
+            }
+        } else {
+            SelectionContainerUnlessTouch {
+                TextLikeMessageContent(
+                    text,
+                    textColor = textColor,
+                    allowBigEmojiOnly = allowBigEmojiOnly,
+                    interactionState = interactionState,
+                ) {
+                    textLayoutResult.value = it
+                }
             }
         }
+    }
+}
+
+private fun eighthLineBottomPx(layoutResult: TextLayoutResult?): Int? {
+    if (layoutResult == null || layoutResult.lineCount < LONG_MESSAGE_COLLAPSED_VISIBLE_LINES) {
+        return null
+    }
+    var bottom = layoutResult.getLineBottom(LONG_MESSAGE_COLLAPSED_VISIBLE_LINES - 1)
+    for (rect in layoutResult.placeholderRects) {
+        if (rect != null && rect.top < bottom && rect.bottom > bottom) {
+            bottom = rect.bottom
+        }
+    }
+    return ceil(bottom).toInt()
+}
+
+@Composable
+private fun LongMessageToggleButton(
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = stringResource(
+        if (expanded) Res.string.long_message_show_less else Res.string.long_message_show_more
+    )
+    val a11yLabel = stringResource(
+        if (expanded) Res.string.long_message_show_less_a11y else Res.string.long_message_show_more_a11y
+    )
+    Row(
+        modifier = modifier
+            .padding(top = 4.dp)
+            .heightIn(min = 36.dp)
+            .semantics {
+                contentDescription = a11yLabel
+                role = Role.Button
+            }
+            .keyFocusable(
+                role = FocusRole.NESTED_AUX_ITEM,
+                shape = Dimens.squareButtonClip,
+                actionProvider = actionProvider(
+                    primaryAction = InteractionAction.Invoke {
+                        onClick()
+                        true
+                    },
+                ),
+            )
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.scExposures.linkColor,
+        )
     }
 }
 

@@ -94,6 +94,7 @@ fun EventContentLayout(
     formatInteractionState: MatrixFormatInteractionState? = null,
     audioControls: (@Composable () -> Unit)? = null,
     timelineItemDebugInfoProvider: TimelineItemDebugInfoProvider? = null,
+    isSending: Boolean = false,
 ) {
     @Composable
     fun EventMessageLayout(messageContent: @Composable () -> Unit) {
@@ -177,6 +178,8 @@ fun EventContentLayout(
                             inReplyTo,
                             threadInfo,
                             formatInteractionState,
+                            eventId = eventId,
+                            isSending = isSending,
                         )
                     }
                     is ImageLikeMessageType -> {

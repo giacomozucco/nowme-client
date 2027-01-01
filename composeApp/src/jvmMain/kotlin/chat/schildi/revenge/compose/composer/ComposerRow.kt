@@ -19,6 +19,9 @@ import chat.schildi.revenge.compose.focus.platformPointerClick
 import chat.schildi.revenge.compose.focus.PlatformPointerButton
 import shire.res.generated.resources.schedule_message
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -163,7 +166,14 @@ fun ComposerRow(
                 }
             }
         }
-        ComposerAttachment(draftState.attachment, isLoadingAttachment, viewModel::clearAttachment)
+        val files = draftState.auxState.attachments
+        if (files.size > 1) Text("${files.size} attachments", Modifier.padding(horizontal = Dimens.windowPadding))
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            files.forEachIndexed { index, file ->
+                ComposerAttachment(file, false, { viewModel.clearAttachment(index) }, Modifier.widthIn(max = 280.dp))
+            }
+            if (isLoadingAttachment) ComposerAttachment(null, true, {}, Modifier.widthIn(max = 280.dp))
+        }
         val bodyValidationError = remember(draftState.rawBody) { draftState.bodyValidationError() }
         if (bodyValidationError != null) {
             Text(

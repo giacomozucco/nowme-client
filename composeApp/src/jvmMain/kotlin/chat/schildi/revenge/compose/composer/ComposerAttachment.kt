@@ -63,7 +63,10 @@ fun ComposerAttachment(
             IconButton(onClick = onRemoveClick) {
                 Icon(
                     Icons.Default.Clear,
-                    stringResource(Res.string.action_clear_attachment),
+                    listOfNotNull(
+                        stringResource(Res.string.action_clear_attachment),
+                        attachment.source.filename,
+                    ).joinToString(" "),
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }

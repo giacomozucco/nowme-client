@@ -129,10 +129,10 @@ interface ComposerViewModel {
     fun onComposerUpdate(auxState: DraftAuxState)
     fun toggleStickerMode()
     fun sendMessage(context: ActionContext): ActionResult
-    fun attachFile(context: ActionContext, path: String): Boolean
+    fun attachFiles(context: ActionContext, paths: List<String>): Boolean
     fun launchAttachmentPicker(context: ActionContext): ActionResult
-    fun pasteAttachment(context: ActionContext, read: () -> ClipboardAttachment?): ActionResult
-    fun clearAttachment(): ActionResult
+    fun pasteAttachment(context: ActionContext, read: () -> List<ClipboardAttachment>): ActionResult
+    fun clearAttachment(index: Int): ActionResult
     fun clearComposer(clearHistory: Boolean = false): ActionResult
     fun onConfirmSuggestion(suggestion: ComposerSuggestion): Boolean
 }

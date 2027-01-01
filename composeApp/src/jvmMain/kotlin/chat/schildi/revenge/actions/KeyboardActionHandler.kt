@@ -1700,7 +1700,10 @@ class KeyboardActionHandler(
                         if (fileResult.isFailure) {
                             return@launchActionAsync fileResult.toActionResult()
                         }
-                        val selectedFile = fileResult.getOrNull()
+                        val selectedFile = fileResult.getOrNull()?.firstOrNull()
+                        // Only one image can be set here
+                        fileResult.getOrNull()?.drop(1)?.filter { it.isAppOwned }
+                            ?.forEach { it.file.parentFile?.deleteRecursively() }
                         return@launchActionAsync try {
                             if (selectedFile != null) {
                                 optionalPersistChanges(

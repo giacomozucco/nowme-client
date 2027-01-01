@@ -9,7 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-const val REPLY_THREAD_MAX_INDENT_DEPTH = 4
+const val REPLY_THREAD_MAX_INDENT_DEPTH = 3
 const val REPLY_THREAD_DEFAULT_MAX_ANCESTORS = 100
 
 data class ReplyTreeInput(
@@ -24,10 +24,9 @@ data class ReplyTreeRow(
     val depth: Int,
     val isFocus: Boolean,
     val isMissing: Boolean = false,
-) {
-    fun clampedIndentDepth(maxDepth: Int = REPLY_THREAD_MAX_INDENT_DEPTH): Int =
-        depth.coerceIn(0, maxDepth)
-}
+    val indent: Int = 0,
+    val previewParentIndex: Int? = null,
+)
 
 data class RawEventMeta(
     val inReplyToEventId: String?,
@@ -93,6 +92,7 @@ fun buildReplyThreadTree(
 
     val childrenByParent = mutableMapOf<String, MutableList<ReplyTreeInput>>()
     for (node in nodes.values) {
+        if (node.eventId in visited) continue
         val parentId = node.parentId ?: continue
         childrenByParent.getOrPut(parentId) { mutableListOf() }.add(node)
     }
@@ -105,35 +105,28 @@ fun buildReplyThreadTree(
         children.sortWith(childOrder)
     }
 
-    // Iterative DFS pre-order so every child immediately follows its parent, avoiding recursion depth limits.
-    val emitted = mutableSetOf<String>()
-    for (row in result) {
-        emitted.add(row.eventId)
-    }
-    val dfsStack = ArrayDeque<Pair<String, Int>>()
-    val rootChildren = childrenByParent[focusEventId].orEmpty()
-    for (i in rootChildren.lastIndex downTo 0) {
-        val child = rootChildren[i]
-        if (child.eventId !in emitted) {
-            dfsStack.addLast(child.eventId to (focusDepth + 1))
+    // Push siblings in reverse order so the first reply follows its parent.
+    val dfsStack = ArrayDeque<Pair<String, Int>>() // (eventId, parent row index)
+    fun pushChildren(parentIndex: Int) {
+        val children = childrenByParent[result[parentIndex].eventId] ?: return
+        for (i in children.lastIndex downTo 0) {
+            dfsStack.addLast(children[i].eventId to parentIndex)
         }
     }
+    pushChildren(result.lastIndex)
     while (dfsStack.isNotEmpty()) {
-        val (nodeId, depth) = dfsStack.removeLast()
-        if (!emitted.add(nodeId)) continue
+        val (nodeId, parentIndex) = dfsStack.removeLast()
+        if (!visited.add(nodeId)) continue
+        val parent = result[parentIndex]
+        val split = childrenByParent.getValue(parent.eventId).size > 1
         result += ReplyTreeRow(
             eventId = nodeId,
-            depth = depth,
+            depth = parent.depth + 1,
             isFocus = false,
-            isMissing = false,
+            indent = if (split) (parent.indent + 1).coerceAtMost(REPLY_THREAD_MAX_INDENT_DEPTH) else parent.indent,
+            previewParentIndex = parentIndex.takeUnless { it == result.lastIndex },
         )
-        val children = childrenByParent[nodeId] ?: continue
-        for (i in children.lastIndex downTo 0) {
-            val child = children[i]
-            if (child.eventId !in emitted) {
-                dfsStack.addLast(child.eventId to (depth + 1))
-            }
-        }
+        pushChildren(result.lastIndex)
     }
 
     return result

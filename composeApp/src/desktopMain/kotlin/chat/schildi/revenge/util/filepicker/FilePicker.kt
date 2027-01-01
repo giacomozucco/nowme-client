@@ -12,20 +12,20 @@ import java.awt.Frame
 
 actual object FilePicker {
 
-    actual suspend fun requestFilePicker(title: String, windowId: WindowId): Result<FilePickerResult?> = when (SystemInfo.getOs()) {
+    actual suspend fun requestFilePicker(title: String, windowId: WindowId): Result<List<FilePickerResult>> = when (SystemInfo.getOs()) {
         OperatingSystem.Linux -> runCatching {
-            FreedesktopPortal.requestFile(title)?.let(::FilePickerResult)
+            FreedesktopPortal.requestFile(title).map { FilePickerResult(it) }
         }
         else -> awtAttachmentPicker(title)
     }
 
-    private suspend fun awtAttachmentPicker(title: String): Result<FilePickerResult?> = withContext(Dispatchers.Swing) {
+    private suspend fun awtAttachmentPicker(title: String): Result<List<FilePickerResult>> = withContext(Dispatchers.Swing) {
         runCatching {
             val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
-            dialog.isMultipleMode = false
+            dialog.isMultipleMode = true
             dialog.isVisible = true
 
-            dialog.files.singleOrNull()?.let(::FilePickerResult)
+            dialog.files.map { FilePickerResult(it) }
         }
     }
 }

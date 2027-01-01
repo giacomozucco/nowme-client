@@ -80,7 +80,10 @@ import chat.schildi.revenge.compose.components.rememberLazyListStateKeyed
 import chat.schildi.revenge.compose.composer.ComposerRow
 import chat.schildi.revenge.compose.destination.SplashScreenContent
 import chat.schildi.revenge.compose.destination.conversation.event.EventHighlight
+import chat.schildi.revenge.compose.destination.conversation.event.message.LocalLongMessageCollapseState
+import chat.schildi.revenge.compose.destination.conversation.event.message.LongMessageCollapseState
 import chat.schildi.revenge.compose.destination.conversation.event.message.LocalUrlPreviewStateProvider
+import chat.schildi.revenge.compose.destination.conversation.event.message.rememberLongMessageCollapseState
 import chat.schildi.revenge.compose.destination.conversation.virtual.PagingIndicator
 import chat.schildi.revenge.compose.destination.split.requireSinglePaneLayout
 import chat.schildi.revenge.compose.focus.FocusContainer
@@ -103,6 +106,7 @@ import chat.schildi.revenge.model.conversation.EventJumpTarget
 import chat.schildi.revenge.model.conversation.LocalEventActionViewModel
 import chat.schildi.revenge.model.conversation.MergedTimeline
 import chat.schildi.revenge.model.conversation.ScTimelineItem
+import chat.schildi.revenge.model.conversation.TimelineCollapseEventInfo
 import chat.schildi.revenge.model.conversation.composeIn
 import chat.schildi.revenge.model.conversation.mergedTimeline
 import chat.schildi.revenge.preferences.value
@@ -116,6 +120,11 @@ import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
+import io.element.android.libraries.matrix.api.timeline.item.event.FailedToParseStateContent
+import io.element.android.libraries.matrix.api.timeline.item.event.ProfileChangeContent
+import io.element.android.libraries.matrix.api.timeline.item.event.RoomMembershipContent
+import io.element.android.libraries.matrix.api.timeline.item.event.StateContent
+import io.element.android.libraries.matrix.api.timeline.item.event.TimelineItemEventOrigin
 import kotlin.math.absoluteValue
 import kotlin.math.sign
 import kotlinx.collections.immutable.persistentListOf
@@ -246,6 +255,7 @@ fun ConversationScreen(
                 if (room.selectNetwork?.invoke() == true) composeIn.compareAndSet(composing, null)
             }
             val list = rememberLazyListState()
+            val mergedCollapse = rememberLongMessageCollapseState(listState = list, reverseLayout = true)
             val preferUnread = destination.preferOpenAtUnread ?: ScPrefs.OPEN_AT_UNREAD.value()
             val unreadSeek = remember { mutableStateOf(if (preferUnread) UnreadSeek.Jump else UnreadSeek.Wait) }
             val search = key(selected) { !selected.timelineItemsState.collectAsState().value?.query.isNullOrBlank() }
@@ -254,7 +264,8 @@ fun ConversationScreen(
                 key(selected) {
                     ConversationContent(destination, modifier, contentModifier, selected, rooms,
                         merged?.takeUnless { search }, list.takeUnless { search }, selector,
-                        unreadSeek = unreadSeek)
+                        unreadSeek = unreadSeek,
+                        mergedCollapseState = mergedCollapse.takeUnless { search })
                 }
             } else SplashScreenContent(contentModifier, selected.loadState)
         } else {
@@ -296,6 +307,7 @@ private fun ConversationContent(
     selector: (@Composable () -> Unit)? = null,
     showMergedLink: Boolean = false,
     unreadSeek: MutableState<UnreadSeek>? = null,
+    mergedCollapseState: LongMessageCollapseState? = null,
 ) {
     val keyHandler = LocalKeyboardActionHandler.current
     publishTitle(viewModel)
@@ -389,13 +401,8 @@ private fun ConversationContent(
                 }
                 override fun onDrop(event: DragAndDropEvent): Boolean {
                     isDragging = false
-                    val file = event.firstDroppedFile()
-                    Logger.withTag("DnD").d { "Received drop $event, file ${file != null}" }
-                    return if (file != null) {
-                        viewModel.attachFile(actionContext, file)
-                    } else {
-                        false
-                    }
+                    val files = event.droppedFiles()
+                    return files.isNotEmpty() && viewModel.attachFiles(actionContext, files)
                 }
             }
         }
@@ -559,10 +566,32 @@ private fun ConversationContent(
             }
         }
 
+        val currentThreadId = viewModel.threadId.collectAsState().value
+        val collapseState = mergedCollapseState ?: rememberLongMessageCollapseState(
+            focusedEventId = currentThreadId?.let { EventId(it.value) },
+            initialJumpTargetId = (destination.timelineParams as? CreateTimelineParams.Focused)?.focusedEventId,
+            listState = listState,
+            reverseLayout = true,
+        )
+        val selected = viewModel.selectedMessages.collectAsState().value
+        if (collapseState.settingEnabled) {
+            collapseState.searchActive = !batch?.query.isNullOrBlank()
+            val editEventId = (viewModel.composerState.collectAsState().value as? DraftValue)?.editEventId
+            collapseState.editingEventId = (editEventId as? EventOrTransactionId.Event)?.eventId?.value
+            LaunchedEffect(selected) {
+                collapseState.selectedEventIds = selected.keys.mapTo(HashSet()) { it.value }
+            }
+            LaunchedEffect(targetEvent) {
+                if (targetEvent is EventJumpTarget.Event) {
+                    collapseState.onJumpToEvent(targetEvent.eventId.value)
+                }
+            }
+        }
+
         val parentActions = LocalKeyboardActionProvider.current
         val listAction = rememberListActions(listState, isReverseList = true)
         FocusContainer(
-            LocalThreadId provides viewModel.threadId.collectAsState().value,
+            LocalThreadId provides currentThreadId,
             LocalSearchProvider provides viewModel,
             LocalEventActionViewModel provides viewModel,
             LocalKeyboardActionProvider provides
@@ -575,6 +604,7 @@ private fun ConversationContent(
             LocalMatrixBodyDrawStyle provides matrixBodyDrawStyle(),
             LocalMediaPolicy provides viewModel.mediaPolicy.collectAsState().value,
             LocalMessageStyle provides messageStyle,
+            LocalLongMessageCollapseState provides collapseState.takeIf { it.settingEnabled },
             role = FocusRole.DESTINATION_ROOT_CONTAINER,
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -602,7 +632,6 @@ private fun ConversationContent(
                         Text(stringResource(Res.string.merged_open))
                     }
                 }
-                val selected = viewModel.selectedMessages.collectAsState().value
                 if (selected.isNotEmpty()) {
                     MessageSelectionBar(viewModel, selected.values)
                     if (merged != null) Text(stringResource(Res.string.merged_selection))
@@ -639,6 +668,66 @@ private fun ConversationContent(
 
                     // Track whether we see bottom or latest read message for jump-to-message FABs
                     val fullyReadEvent = viewModel.cachedFullyRead.collectAsState().value
+                    if (collapseState.settingEnabled && batch?.query.isNullOrBlank()) {
+                        LaunchedEffect(
+                            renderedItems,
+                            isLive,
+                            fullyReadEvent,
+                            merged?.firstUnread,
+                            merged?.waitingForMarker,
+                            merged?.missingUnread,
+                            merged?.unread,
+                            roomInfo?.numUnreadMessages,
+                        ) {
+                            val reversedEvents = renderedItems.mapNotNull { row ->
+                                val ev = (row.item as? MatrixTimelineItem.Event)?.event ?: return@mapNotNull null
+                                val id = ev.eventId?.value ?: return@mapNotNull null
+                                val isMessage = ev.content !is StateContent &&
+                                    ev.content !is RoomMembershipContent &&
+                                    ev.content !is ProfileChangeContent &&
+                                    ev.content !is FailedToParseStateContent
+                                TimelineCollapseEventInfo(
+                                    eventId = id,
+                                    timestamp = ev.timestamp,
+                                    isLocal = ev.origin == TimelineItemEventOrigin.LOCAL,
+                                    isSync = ev.origin == TimelineItemEventOrigin.SYNC,
+                                    isPagination = ev.origin == TimelineItemEventOrigin.PAGINATION,
+                                    isMessage = isMessage,
+                                )
+                            }
+                            val mergedBoundaryPending = merged != null && (merged.waitingForMarker || merged.missingUnread)
+                            val mergedFirstUnreadId = if (merged != null && !mergedBoundaryPending) {
+                                merged.firstUnread?.let { idx ->
+                                    (timelineItems.getOrNull(idx)?.item as? MatrixTimelineItem.Event)?.eventId?.value
+                                }
+                            } else {
+                                null
+                            }
+                            val mergedFirstUnreadReversedIndex = mergedFirstUnreadId?.let { id ->
+                                reversedEvents.indexOfFirst { it.eventId == id }.takeIf { it >= 0 }
+                            }
+                            val fullyReadIds = if (merged != null) {
+                                emptySet()
+                            } else {
+                                setOfNotNull(
+                                    fullyReadEvent?.readMarker?.value,
+                                    fullyReadEvent?.renderedEvent?.value,
+                                )
+                            }
+                            val hasUnread = if (merged != null) {
+                                merged.unread > 0L || mergedBoundaryPending
+                            } else {
+                                (roomInfo?.numUnreadMessages ?: 0L) > 0L
+                            }
+                            collapseState.updateTimeline(
+                                reversedEvents = reversedEvents,
+                                isLive = isLive,
+                                fullyReadMarkerIds = fullyReadIds,
+                                mergedFirstUnreadReversedIndex = mergedFirstUnreadReversedIndex,
+                                hasUnreadMessages = hasUnread,
+                            )
+                        }
+                    }
                     LaunchedEffect(listState, fullyReadEvent, renderedItems, isLive) {
                         val latestIndex = renderedItems.indexOfFirst { it.item is MatrixTimelineItem.Event }
                         snapshotFlow {

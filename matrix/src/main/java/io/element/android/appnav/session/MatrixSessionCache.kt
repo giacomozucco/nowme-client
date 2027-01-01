@@ -9,6 +9,7 @@
 package io.element.android.appnav.session
 
 import chat.schildi.revenge.matrix.SendQueues
+import chat.schildi.lib.preferences.ScPreferencesStore
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -45,6 +46,7 @@ private const val SAVE_INSTANCE_KEY = "io.element.android.x.di.MatrixClientsHold
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
 class MatrixSessionCache(
+    private val preferences: ScPreferencesStore,
     private val authenticationService: MatrixAuthenticationService,
     private val syncOrchestratorFactory: SyncOrchestrator.Factory,
     private val analyticsService: AnalyticsService,
@@ -170,7 +172,7 @@ class MatrixSessionCache(
         )
         updateMatrixClients()
         syncOrchestrator.start()
-        SendQueues(matrixClient).launchIn()
+        SendQueues(matrixClient, preferences).launchIn()
     }
 
     private fun updateMatrixClients() {

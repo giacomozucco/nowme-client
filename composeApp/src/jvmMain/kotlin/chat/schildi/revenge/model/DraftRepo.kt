@@ -204,10 +204,39 @@ data class DraftAuxState(
     val inReplyTo: InReplyTo? = null,
     val editEventId: EventOrTransactionId? = null, // Only for DraftType.EDIT and DraftType.EDIT_CAPTION
     val initialBody: String = "", // For edits the original message content, else empty
-    val attachment: Attachment? = null, // Mandatory for DraftType.ATTACHMENT, otherwise unused
+    val attachments: List<Attachment> = emptyList(), // Mandatory for DraftType.ATTACHMENT, otherwise unused
     val customEventType: String? = null, // Only for DraftType.CUSTOM_EVENT and DraftType.CUSTOM_STATE_EVENT
     val stateKey: String? = null, // Only for DraftType.CUSTOM_STATE_EVENT
 )
+
+internal const val MAX_ATTACHMENTS = 20
+internal const val ATTACHMENT_LIMIT_MESSAGE = "You can attach up to 20 files per message."
+
+internal fun DraftAuxState.addFiles(files: List<Attachment>): DraftAuxState {
+    if (files.isEmpty() || editEventId != null || attachments.size + files.size > MAX_ATTACHMENTS) return this
+    return copy(type = DraftType.ATTACHMENT, attachments = attachments + files)
+}
+
+internal fun DraftAuxState.removeFile(index: Int): DraftAuxState {
+    if (index !in attachments.indices) return this
+    val remaining = attachments.filterIndexed { i, _ -> i != index }
+    return copy(attachments = remaining, type = if (remaining.isEmpty()) DraftType.TEXT else DraftType.ATTACHMENT)
+}
+
+internal suspend fun DraftAuxState.queueFiles(
+    caption: String?,
+    send: suspend (Int, Attachment, String?, InReplyTo?) -> Result<Unit>,
+    progress: (DraftAuxState) -> Unit,
+): Result<Unit> {
+    for ((index, file) in attachments.withIndex()) {
+        val result = send(index, file, caption.takeIf { index == 0 }, inReplyTo.takeIf { index == 0 })
+        if (result.isFailure) return result
+        if (index < attachments.lastIndex) {
+            progress(DraftAuxState(type = DraftType.ATTACHMENT, attachments = attachments.drop(index + 1)))
+        }
+    }
+    return Result.success(Unit)
+}
 
 class DraftEdits internal constructor(initial: PersistedDraft? = null) {
     private var previous = initial
@@ -245,7 +274,7 @@ data class DraftValue(
     val initialBody: String
         get() = auxState.initialBody
     val attachment: Attachment?
-        get() = auxState.attachment
+        get() = auxState.attachments.firstOrNull()
     val customEventType: String?
         get() = auxState.customEventType
     val stateKey: String?
@@ -305,7 +334,7 @@ data class DraftValue(
         else -> true
     }
     /** Whether an attachment can be added to the current composer state without dropping state. */
-    fun canAddAttachment() = editEventId == null && type == DraftType.TEXT
+    fun canAddAttachment() = editEventId == null && (type == DraftType.TEXT || type == DraftType.ATTACHMENT)
 
     fun bodyValidationError() = when (type) {
         DraftType.CUSTOM_STATE_EVENT,
@@ -455,7 +484,7 @@ object DraftRepo {
     fun tryBeginSend(draftKey: DraftKey): Boolean {
         while (true) {
             val current = repoState.value
-            if (draftKey in current.sending) return false
+            if (draftKey in current.sending || draftKey in current.loadingAttachment) return false
             if (repoState.compareAndSet(current, current.copy(sending = current.sending + draftKey))) return true
         }
     }
@@ -468,6 +497,13 @@ object DraftRepo {
             if (draft != null && (draft.textFieldState.content.text.isNotEmpty() || draft.auxState != DraftAuxState())) return false
             val updated = current.copy(drafts = (current.drafts + (key to restored)).toPersistentMap())
             if (repoState.compareAndSet(current, updated)) return true
+        }
+    }
+
+    internal fun keepUnqueued(key: DraftKey, aux: DraftAuxState) {
+        val remaining = DraftStateWrapper(auxState = aux)
+        repoState.update { current ->
+            current.copy(drafts = (current.drafts + (key to remaining)).toPersistentMap())
         }
     }
 
@@ -520,10 +556,10 @@ object DraftRepo {
             if (old == new) return false
             val updated = current.copy(drafts = (current.drafts + (draftKey to new)).toPersistentMap())
             if (repoState.compareAndSet(current, updated)) {
-                val oldAttachment = old?.auxState?.attachment
-                if (oldAttachment != null && oldAttachment.isFileAppOwned &&
-                    oldAttachment.fileOrNull?.absoluteFile != new.auxState.attachment?.fileOrNull?.absoluteFile
-                ) {
+                val retained = new.auxState.attachments.map { it.fileOrNull?.absoluteFile }
+                old?.auxState?.attachments.orEmpty().filter {
+                    it.isFileAppOwned && it.fileOrNull?.absoluteFile !in retained
+                }.distinctBy { it.fileOrNull }.forEach { oldAttachment ->
                     oldAttachment.fileOrNull?.let { file ->
                         GlobalActionsScope.launch {
                             if (!file.delete() && file.exists()) {
@@ -544,7 +580,8 @@ object DraftRepo {
         val state = repoState.value
         if (key in state.sending || key in state.loadingAttachment) return null
         val draft = state.drafts[key]?.snapshot() ?: return DraftBody()
-        if (draft.type != DraftType.TEXT || draft.attachment != null ||
+        // Attachments stay on this device until the user sends them.
+        if (draft.type != DraftType.TEXT || draft.auxState.attachments.isNotEmpty() ||
             draft.textContent.entities.isNotEmpty() || draft.textContent.text.length > 20000
         ) return null
         return DraftBody(draft.textContent.text, draft.inReplyTo?.eventId?.value)
@@ -633,7 +670,7 @@ object DraftRepo {
     private fun DraftAuxState.sanitized(): DraftAuxState {
         var result = this
         // Enforce draft type were it's clear, rather than dropping the reference on accident
-        if (attachment != null && type != DraftType.ATTACHMENT) {
+        if (attachments.isNotEmpty() && type != DraftType.ATTACHMENT) {
             log.w("Unexpected attachment for draft type $type, enforce attachment")
             result = result.copy(type = DraftType.ATTACHMENT)
         }
@@ -646,7 +683,7 @@ object DraftRepo {
             DraftType.EDIT,
             DraftType.EDIT_CAPTION -> editEventId != null
             DraftType.REACTION -> inReplyTo != null
-            DraftType.ATTACHMENT -> attachment != null
+            DraftType.ATTACHMENT -> attachments.isNotEmpty()
             DraftType.CUSTOM_EVENT,
             DraftType.CUSTOM_STATE_EVENT -> customEventType != null
         }

@@ -111,6 +111,8 @@ import shire.res.generated.resources.pref_notification_only_alert_once_summary
 import shire.res.generated.resources.pref_notification_only_alert_once_title
 import shire.res.generated.resources.pref_hide_notification_text
 import shire.res.generated.resources.pref_remove_media_location
+import shire.res.generated.resources.pref_report_failed_sends
+import shire.res.generated.resources.pref_privacy
 import shire.res.generated.resources.pref_remove_media_location_summary
 import shire.res.generated.resources.pref_prefer_dual_pane_inbox_summary
 import shire.res.generated.resources.pref_prefer_dual_pane_inbox_title
@@ -158,6 +160,8 @@ import shire.res.generated.resources.pref_category_timeline_event_visibility
 import shire.res.generated.resources.pref_category_unread_counts
 import shire.res.generated.resources.pref_client_side_sort_by_unread_summary
 import shire.res.generated.resources.pref_client_side_sort_by_unread_title
+import shire.res.generated.resources.pref_collapse_long_messages_summary
+import shire.res.generated.resources.pref_collapse_long_messages_title
 import shire.res.generated.resources.pref_composer_max_lines_summary
 import shire.res.generated.resources.pref_composer_max_lines_title
 import shire.res.generated.resources.pref_composer_max_lines_unfocused_summary
@@ -607,6 +611,7 @@ object ScPrefs {
     )
 
     // Message rendering
+    val COLLAPSE_LONG_MESSAGES = ScBoolPref("COLLAPSE_LONG_MESSAGES", true, Res.string.pref_collapse_long_messages_title, Res.string.pref_collapse_long_messages_summary)
     val MESSAGE_FONT_SIZE = ScIntPref("MESSAGE_FONT_SIZE", 14, Res.string.pref_message_font_size_title, Res.string.pref_message_font_size_summary, minValue = 8, maxValue = 24)
     val MESSAGE_OTHER_SIDE_MARGIN = ScIntPref("MESSAGE_OTHER_SIDE_MARGIN", 48, Res.string.pref_message_other_side_margin_title, Res.string.pref_message_other_side_margin_summary, minValue = 0, maxValue = 200)
     val MESSAGE_MAX_WIDTH = ScIntPref("MESSAGE_MAX_WIDTH", 1400, Res.string.pref_message_max_width_title, Res.string.pref_message_max_width_summary, minValue = 200, maxValue = 4000)
@@ -615,6 +620,7 @@ object ScPrefs {
     // Composer
     val AUTO_HIDE_COMPOSER = ScBoolPref("AUTO_HIDE_COMPOSER", false, Res.string.pref_auto_hide_composer_title, Res.string.pref_auto_hide_composer_summary, dependencies = MINIMAL_MODE.asDependencies(), supportedOnPlatform = scPrefPlatformSupport.desktopOnly)
     // NowMe
+    val REPORT_FAILED_SENDS = ScBoolPref("REPORT_FAILED_SENDS", true, Res.string.pref_report_failed_sends)
     val REMOVE_MEDIA_LOCATION = ScBoolPref("REMOVE_MEDIA_LOCATION", true, Res.string.pref_remove_media_location, Res.string.pref_remove_media_location_summary)
     val SEND_TYPING_NOTICE = ScBoolPref("SEND_TYPING_NOTICE", true, Res.string.pref_send_typing_notice_title, Res.string.pref_send_typing_notice_summary)
     val DISABLE_SEND_TYPING_NOTICE_IN_PUBLIC_ROOMS = ScBoolPref("DISABLE_SEND_TYPING_NOTICE_IN_PUBLIC_ROOMS", false, Res.string.pref_disable_typing_notice_in_public_rooms_title, Res.string.pref_disable_typing_notice_in_public_rooms_summary, dependencies = SEND_TYPING_NOTICE.asDependencies())
@@ -734,6 +740,7 @@ object ScPrefs {
                 VIEW_REDACTIONS,
                 VIEW_MEMBERSHIP_EVENTS_IN_PUBLIC_ROOMS,
             )),
+            ScPrefCategory("PRIVACY", Res.string.pref_privacy, null, listOf(REPORT_FAILED_SENDS)),
             ScPrefCategory("COMPOSER", Res.string.pref_category_composer, null, listOf(
                 REMOVE_MEDIA_LOCATION,
                 PREFERRED_MESSAGE_FORMAT,
@@ -755,6 +762,7 @@ object ScPrefs {
                 HIDE_MESSAGE_AUTHENTICITY_WARNINGS_IN_BRIDGED_CHATS,
             )),
             ScPrefCategory("MESSAGE_APPEARANCE", Res.string.pref_category_message_appearance, null, listOf(
+                COLLAPSE_LONG_MESSAGES,
                 SENDER_NAME_COLORS,
                 MESSAGE_FONT_SIZE,
                 MESSAGE_MAX_WIDTH,

@@ -10,5 +10,5 @@ data class FilePickerResult(
 )
 
 expect object FilePicker {
-    suspend fun requestFilePicker(title: String, windowId: WindowId): Result<FilePickerResult?>
+    suspend fun requestFilePicker(title: String, windowId: WindowId): Result<List<FilePickerResult>>
 }

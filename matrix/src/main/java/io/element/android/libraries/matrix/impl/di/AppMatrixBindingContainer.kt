@@ -49,6 +49,9 @@ object AppMatrixBindingContainer {
         // Use default values for the rest
         maxConcurrentRequests = null,
         maxRetryTime = null,
+        // The SDK default of 60 s also runs while a request body is still being sent, so it aborts every upload
+        // that takes longer. Requests other than uploads remain bounded by their own total timeout.
+        readTimeout = 900_000uL,
     )
 }
  */

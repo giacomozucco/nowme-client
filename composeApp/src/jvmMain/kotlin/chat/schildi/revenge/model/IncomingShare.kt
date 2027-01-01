@@ -50,7 +50,10 @@ sealed interface SharedFile {
 data class PendingShare(
     val textContent: MatrixMarkdownContent?,
     val file: SharedFile?,
-)
+    val additionalFiles: List<SharedFile> = emptyList(),
+) {
+    val files get() = listOfNotNull(file) + additionalFiles
+}
 
 /**
  * Tracks incoming shared content (Android share intents, `file:` URIs on desktop)
@@ -68,7 +71,7 @@ object IncomingShare {
 
     fun set(share: PendingShare) {
         _share.update { old ->
-            old?.file?.let(::discardFile)
+            old?.files?.forEach(::discardFile)
             if (share.textContent?.text.isNullOrBlank() && share.file == null) {
                 null
             } else {
@@ -89,7 +92,7 @@ object IncomingShare {
     fun clear(): Boolean {
         var didClear = false
         _share.update { old ->
-            old?.file?.let(::discardFile)
+            old?.files?.forEach(::discardFile)
             didClear = old != null
             null
         }
@@ -109,64 +112,62 @@ object IncomingShare {
         share: PendingShare,
     ) {
         val textContent = share.textContent?.takeUnless { it.text.isBlank() }
-        val sharedFile = share.file
-        if (textContent == null && sharedFile == null) return
-
-        val attachment = when (sharedFile) {
-            is SharedFile.Local -> {
-                val source = sharedFile.source
-                buildAttachmentForFile(source.file, sharedFile.mimeType, source.isFileAppOwned)
-                    ?: run {
-                        log.w("Failed to build attachment for shared file ${source.file.name}")
-                        val message =
-                            AppMessage(
-                                StringResourceHolder(
-                                    Res.string.incoming_share_file_error,
-                                    HardcodedStringHolder(source.file.name),
-                                ),
-                                isError = true,
-                            )
-                        if (context == null) {
-                            platformNotifyAppMessage(
-                                NotificationId.AppMessage("ShareFailure"),
-                                message,
-                                transient = true,
-                            )
-                        } else {
-                            context.publishMessage(message)
+        val files = share.files
+        if (files.size + (DraftRepo.lookupDraft(draftKey)?.auxState?.attachments?.size ?: 0) > MAX_ATTACHMENTS) {
+            files.forEach(::discardFile)
+            val error = AppMessage(HardcodedStringHolder(ATTACHMENT_LIMIT_MESSAGE), isError = true)
+            if (context != null) context.publishMessage(error)
+            else platformNotifyAppMessage(NotificationId.AppMessage("ShareFailure"), error, transient = true)
+            return
+        }
+        val attachments = files.mapNotNull { sharedFile ->
+            when (sharedFile) {
+                is SharedFile.Local -> {
+                    val source = sharedFile.source
+                    buildAttachmentForFile(source.file, sharedFile.mimeType, source.isFileAppOwned)
+                        ?: run {
+                            log.w("Failed to build attachment for shared file ${source.file.name}")
+                            val message =
+                                AppMessage(
+                                    StringResourceHolder(
+                                        Res.string.incoming_share_file_error,
+                                        HardcodedStringHolder(source.file.name),
+                                    ),
+                                    isError = true,
+                                )
+                            if (context == null) {
+                                platformNotifyAppMessage(
+                                    NotificationId.AppMessage("ShareFailure"),
+                                    message,
+                                    transient = true,
+                                )
+                            } else {
+                                context.publishMessage(message)
+                            }
+                            null
                         }
-                        null
-                    }
-            }
-            is SharedFile.Remote -> sharedFile.attachment
-            null -> null
+                }
+                is SharedFile.Remote -> sharedFile.attachment
+            } ?: run { discardFile(sharedFile); null }
         }
 
         val updated = withContext(Dispatchers.Main.immediate) {
-            if (textContent != null) {
-                val old = DraftRepo.lookupDraft(draftKey)
-                val aux = old?.auxState ?: DraftAuxState()
-                val text = if (old == null || aux.attachment != null || aux.editEventId != null) textContent
-                    else old.textFieldState.content.appendShare(textContent)
+            val old = DraftRepo.lookupDraft(draftKey)
+            val aux = old?.auxState ?: DraftAuxState()
+            if (aux.editEventId != null || aux.attachments.size + attachments.size > MAX_ATTACHMENTS) return@withContext false
+            if (textContent == null) {
+                DraftRepo.update(draftKey) { it.addFiles(attachments) }
+            } else {
+                val text = old?.textFieldState?.content?.appendShare(textContent) ?: textContent
                 DraftRepo.replace(draftKey, DraftStateWrapper(
                     textFieldState = MatrixMarkdownTextFieldState(text),
-                    auxState = aux.withShare(attachment),
+                    auxState = aux.addFiles(attachments),
                 ))
-            } else if (attachment != null) {
-                DraftRepo.update(draftKey) { it.withShare(attachment) }
-            } else false
+            }
         }
-        if (sharedFile != null && (attachment == null || !updated)) {
-            discardFile(sharedFile)
-        }
+        if (!updated) files.forEach(::discardFile)
     }
 }
 
 internal fun MatrixMarkdownContent.appendShare(shared: MatrixMarkdownContent) =
     if (text.isEmpty()) shared else MatrixMarkdownContent(text + "\n" + shared.text, entities)
-
-internal fun DraftAuxState.withShare(file: Attachment?) = DraftAuxState(
-    type = if (file == null) DraftType.TEXT else DraftType.ATTACHMENT,
-    attachment = file,
-    inReplyTo = inReplyTo.takeIf { attachment == null && editEventId == null },
-)

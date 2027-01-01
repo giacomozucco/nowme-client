@@ -8,6 +8,9 @@
 
 package io.element.android.libraries.matrix.impl.timeline.item.event
 
+import chat.schildi.revenge.matrix.sendInfo
+import chat.schildi.revenge.matrix.sendInfoById
+
 import io.element.android.libraries.matrix.api.core.DeviceId
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.TransactionId
@@ -67,7 +70,11 @@ class EventTimelineItemMapper(
             sendHandleProvider = { lazyProvider.getSendHandle()?.let(::RustSendHandle) },
             forwarder = forwarder?.let { UserId(it) },
             forwarderProfile = forwarderProfile?.map(),
-        )
+        ).also { item ->
+            if (item.localSendState != null) item.transactionId?.let {
+                sendInfoById[item.sender.value to it.value] = item.sendInfo()
+            }
+        }
     }
 }
 

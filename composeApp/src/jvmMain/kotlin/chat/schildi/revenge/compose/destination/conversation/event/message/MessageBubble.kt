@@ -1,5 +1,12 @@
 package chat.schildi.revenge.compose.destination.conversation.event.message
 
+import androidx.compose.runtime.produceState
+import chat.schildi.revenge.UiState
+import chat.schildi.revenge.matrix.SendInfo
+import chat.schildi.revenge.matrix.sendInfo
+import chat.schildi.revenge.matrix.uploadError
+import io.element.android.libraries.matrix.api.core.UserId
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +69,8 @@ data class TimestampOverlayContent(
     val isEdited: Boolean,
     val isSending: Boolean,
     val sendError: LocalEventSendState.Failed?,
+    val failureInfo: SendInfo? = null,
+    val sender: UserId? = null,
     val messageShield: MessageShield?,
 )
 
@@ -70,6 +79,8 @@ fun EventTimelineItem.timestampOverlayContent(settings: TimestampSettings) = Tim
     isEdited = (content as? EventCanBeEdited)?.isEdited == true,
     isSending = localSendState is LocalEventSendState.Sending,
     sendError = localSendState as? LocalEventSendState.Failed,
+    failureInfo = if (localSendState is LocalEventSendState.Failed) sendInfo() else null,
+    sender = sender,
     messageShield = messageShieldProvider(strict = false)?.takeIf {
         when (it) {
             is MessageShield.AuthenticityNotGuaranteed -> settings.renderAuthenticityNotGuaranteed
@@ -131,7 +142,19 @@ fun MessageBubble(
                 verticalPadding = Dimens.Conversation.timestampVerticalMarginToText,
                 nonTextWidth = nonTextWidth,
                 content = {
-                    Column(verticalArrangement = verticalArrangement, content = content)
+                    Column(verticalArrangement = verticalArrangement) {
+                        content()
+                        timestamp?.failureInfo?.let { info ->
+                            val reason = produceState(info.detail, info, timestamp.sender) {
+                                if (info.size > 0) {
+                                    val client = timestamp.sender?.let { UiState.currentClientFor(it) }
+                                    val limit = client?.getMaxFileUploadSize()?.getOrNull()
+                                    value = uploadError(info.size, limit) ?: info.detail
+                                }
+                            }
+                            Text(reason.value, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 },
                 overlay = {
                     TimestampContent(
@@ -193,7 +216,7 @@ private fun TimestampContent(
                 is LocalEventSendState.Failed.InvalidMimeType -> stringResource(Res.string.send_error_invalid_mime_type)
                 is LocalEventSendState.Failed.MissingMediaContent -> stringResource(Res.string.send_error_missing_media_content)
                 is LocalEventSendState.Failed.SendingFromUnverifiedDevice -> stringResource(Res.string.send_error_sending_from_unverified_device)
-                is LocalEventSendState.Failed.Unknown -> stringResource(Res.string.send_error_unknown)
+                is LocalEventSendState.Failed.Unknown -> content.failureInfo?.detail ?: stringResource(Res.string.send_error_unknown)
                 is LocalEventSendState.Failed.VerifiedUserChangedIdentity -> stringResource(Res.string.send_error_verified_user_changed_identity)
                 is LocalEventSendState.Failed.VerifiedUserHasUnsignedDevice -> stringResource(Res.string.send_error_verified_user_has_unsigned_device)
             }

@@ -34,10 +34,10 @@ internal data class PersistedDraft(
 
     suspend fun restore(): DraftStateWrapper? {
         val persistedType = type.persistedType() ?: return null
-        val restoredAttachment = attachments.firstOrNull()?.takeIf { persistedType == DraftType.ATTACHMENT }
-            ?.restore()
-        if (restoredAttachment == null && text.isBlank() && replyToEventId == null && history == null) return null
-        val restoredType = if (persistedType == DraftType.ATTACHMENT && restoredAttachment == null) {
+        val restoredAttachments = attachments.filter { persistedType == DraftType.ATTACHMENT }
+            .take(MAX_ATTACHMENTS).mapNotNull { it.restore() }
+        if (restoredAttachments.isEmpty() && text.isBlank() && replyToEventId == null && history == null) return null
+        val restoredType = if (persistedType == DraftType.ATTACHMENT && restoredAttachments.isEmpty()) {
             DraftType.TEXT
         } else {
             persistedType
@@ -48,7 +48,7 @@ internal data class PersistedDraft(
             auxState = DraftAuxState(
                 type = restoredType,
                 inReplyTo = replyToEventId?.let { InReplyTo.NotLoaded(EventId(it)) },
-                attachment = restoredAttachment,
+                attachments = restoredAttachments,
             ),
         )
     }
@@ -57,9 +57,9 @@ internal data class PersistedDraft(
         fun from(key: DraftKey, draft: DraftStateWrapper): PersistedDraft? {
             val type = draft.auxState.type.persistedType() ?: return null
             val content = draft.textFieldState.content
-            val attachment = draft.auxState.attachment?.takeIf { type == DraftType.ATTACHMENT }
-                ?.toPersistedAttachment()
-            if (content.text.isBlank() && attachment == null) return null
+            val files = draft.auxState.attachments.filter { type == DraftType.ATTACHMENT }
+                .map { it.toPersistedAttachment() }
+            if (content.text.isBlank() && files.isEmpty()) return null
             val record = PersistedDraft(
                 sessionId = key.sessionId.value,
                 roomId = key.roomId.value,
@@ -68,7 +68,7 @@ internal data class PersistedDraft(
                 text = content.text,
                 entities = content.entities,
                 replyToEventId = draft.auxState.inReplyTo?.eventId?.value,
-                attachments = listOfNotNull(attachment),
+                attachments = files,
             )
             return draft.edits.timestamp(record)
         }
