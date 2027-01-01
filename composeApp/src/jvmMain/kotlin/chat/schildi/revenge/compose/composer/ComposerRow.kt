@@ -12,7 +12,12 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import chat.schildi.revenge.compose.focus.platformPointerClick
+import chat.schildi.revenge.compose.focus.PlatformPointerButton
+import shire.res.generated.resources.schedule_message
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -135,7 +140,11 @@ fun ComposerRow(
     val composerInfo = viewModel.composerRoomInfo.collectAsState().value
     val isSendInProgress = viewModel.isSendInProgress.collectAsState().value
     val isLoadingAttachment = viewModel.isLoadingAttachment.collectAsState().value
+    val conversation = viewModel as? chat.schildi.revenge.model.conversation.ConversationViewModel
     Column(modifier) {
+        if (conversation != null) androidx.compose.runtime.key(conversation) {
+            ScheduledRow(conversation, draftState)
+        }
         ComposerSuggestions(
             suggestionsState,
             viewModel::onConfirmSuggestion,
@@ -331,13 +340,13 @@ fun ComposerRow(
                 } else if (draftState.type.needsClearButton() && draftState.isEmpty()) {
                     ClearButton(onClick = viewModel::clearComposer)
                 } else {
-                    val conversation = viewModel as? chat.schildi.revenge.model.conversation.ConversationViewModel
                     if (conversation != null && draftState.type == DraftType.TEXT && draftState.isEmpty() && voiceAvailable) {
                         VoiceButton(conversation, draftState)
                     } else
                     SendButton(
                         enabled = draftState.canSend() && !isSendInProgress && bodyValidationError == null,
-                        onClick = { viewModel.sendMessage(actionContext) }
+                        onClick = { viewModel.sendMessage(actionContext) },
+                        schedule = conversation?.let { model -> { model.scheduleRequested.value = true } },
                     )
                 }
             }
@@ -545,15 +554,21 @@ fun RoomPrivacyIndicator(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun SendButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SendButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, schedule: (() -> Unit)? = null) {
     val color = animateColorAsState(
         if (enabled)
             MaterialTheme.scExposures.accentColor
         else
             MaterialTheme.colorScheme.onSurfaceVariant
     )
-    IconButton(onClick = onClick, enabled = enabled, modifier = modifier) {
+    Box(modifier.minimumInteractiveComponentSize()
+        .clip(androidx.compose.foundation.shape.CircleShape)
+        .platformPointerClick(schedule != null, PlatformPointerButton.Secondary) { schedule?.invoke() }
+        .combinedClickable(enabled = enabled || schedule != null, onLongClick = schedule,
+            onLongClickLabel = stringResource(Res.string.schedule_message),
+            onClick = { if (enabled) onClick() }), contentAlignment = Alignment.Center) {
         Icon(
             Icons.AutoMirrored.Default.Send,
             stringResource(Res.string.action_send),

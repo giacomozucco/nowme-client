@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.inbox
 
+import chat.schildi.revenge.model.ScopedRoomId
 import chat.schildi.revenge.compose.components.TriageFeedback
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -73,6 +74,8 @@ import chat.schildi.revenge.actions.rememberListActions
 import chat.schildi.revenge.compose.destination.split.requireSinglePaneLayout
 import chat.schildi.revenge.compose.focus.keyFocusable
 import chat.schildi.revenge.config.keybindings.DestinationEnum
+import chat.schildi.revenge.model.chatToOpen
+import chat.schildi.revenge.model.newestDraft
 import chat.schildi.revenge.model.DraftRepo
 import chat.schildi.revenge.model.InboxViewModel
 import chat.schildi.revenge.model.IncomingShare
@@ -151,7 +154,10 @@ fun InboxScreen(
         selectedSpace?.selectionId,
     )
 
+    val previews by DraftRepo.inboxDrafts.collectAsState(emptyMap())
     val drafts by DraftRepo.threadsWithDrafts.collectAsState(persistentMapOf())
+    var contact by remember { mutableStateOf<Pair<ScopedRoomId, Boolean>?>(null) }
+    contact?.let { (source, separate) -> ContactMergeDialog(source, separate) { contact = null } }
     FocusContainer(
         LocalSearchProvider provides viewModel,
         LocalKeyboardActionProvider provides viewModel.hierarchicalKeyboardActionProvider(),
@@ -205,7 +211,7 @@ fun InboxScreen(
                         .debounce(200)
                         .collect { indices ->
                             val visibleRooms = indices.mapNotNull { rooms?.getOrNull(it) }
-                            viewModel.onVisibleRoomsChanged(visibleRooms)
+                            viewModel.onVisibleRoomsChanged(visibleRooms.flatMap { it.chats })
                         }
                 }
                 if (reverse && !rooms.isNullOrEmpty()) {
@@ -217,7 +223,7 @@ fun InboxScreen(
                             modifier = Modifier.padding(vertical = Dimens.listPadding),
                         )
                     }
-                    val activity = remember(rooms) { rooms.associate { it.key to it.activityTime } }
+                    val activity = remember(rooms) { rooms.associate { it.primary.key to it.latest.activityTime } }
                     var previous by remember(listState) { mutableStateOf(activity) }
                     val atBottom by remember(listState) { derivedStateOf { !listState.canScrollBackward } }
                     LaunchedEffect(listState, activity, atBottom) {
@@ -332,9 +338,10 @@ fun InboxScreen(
                             items(
                                 rooms.orEmpty(),
                                 key = { room ->
-                                    Pair(room.sessionId, room.summary.roomId)
+                                    Pair(room.primary.sessionId, room.primary.summary.roomId)
                                 }
-                            ) { room ->
+                            ) { person ->
+                                val room = person.latest
                                 val needsDisambiguation = needsAccountDisambiguation &&
                                         selectedSpace?.sessionIds.let { it == null || it.size > 1 } &&
                                         (
@@ -345,10 +352,13 @@ fun InboxScreen(
                                                 )
                                 InboxRow(
                                     viewModel,
-                                    room,
+                                    person,
+                                    openContact = { source, separate -> contact = source to separate },
                                     user = remember(accounts) { accounts?.get(room.sessionId)?.user },
                                     needsAccountDisambiguation = needsDisambiguation,
-                                    drafts = drafts[room.key],
+                                    openRoom = person.chatToOpen(roomsState?.matching) ?: room,
+                                    drafts = person.chats.flatMap { drafts[it.key].orEmpty() },
+                                    draftPreview = person.newestDraft(previews),
                                     iconsOnly = iconsOnly,
                                 )
                             }

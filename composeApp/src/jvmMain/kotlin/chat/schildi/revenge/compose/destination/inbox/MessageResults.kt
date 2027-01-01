@@ -24,6 +24,8 @@ import chat.schildi.revenge.compose.components.AvatarImage
 import chat.schildi.revenge.compose.focus.keyFocusable
 import chat.schildi.revenge.model.FoundMessage
 import chat.schildi.revenge.model.MessageSearchState
+import chat.schildi.revenge.notification.formatPersonWithNetwork
+import chat.schildi.revenge.notification.networkLabel
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.room.CreateTimelineParams
 import org.jetbrains.compose.resources.stringResource
@@ -85,8 +87,18 @@ internal fun LazyListScope.messageResults(state: MessageSearchState?, chats: Int
 @Composable
 private fun MessageResult(message: FoundMessage) {
     val room = message.room
-    val info = room.summary.info
-    val name = info.privateRoomName ?: info.name ?: room.summary.roomId.value
+    val primary = message.primaryRoom
+    val displayRoom = primary ?: room
+    val info = displayRoom.summary.info
+    val personName = info.privateRoomName ?: info.name ?: displayRoom.summary.roomId.value
+    val title = if (primary != null) {
+        formatPersonWithNetwork(
+            personName,
+            room.summary.info.networkLabel(stringResource(Res.string.merged_network_matrix)),
+        )
+    } else {
+        personName
+    }
     Row(
         Modifier.fillMaxWidth().keyFocusable(
             FocusRole.LIST_ITEM,
@@ -99,12 +111,12 @@ private fun MessageResult(message: FoundMessage) {
         AvatarImage(
             source = (info.avatarUrl ?: info.heroes.singleOrNull()?.avatarUrl)?.let(::MediaSource),
             size = Dimens.Inbox.avatar,
-            displayName = name,
+            displayName = personName,
             sessionId = room.sessionId,
         )
         Column(Modifier.weight(1f).padding(start = Dimens.Inbox.avatarItemPadding)) {
             Row {
-                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     DateTimeFormat.formatTimestampAsDateOrTime(message.timestamp),
                     Modifier.padding(start = 8.dp),
@@ -112,7 +124,9 @@ private fun MessageResult(message: FoundMessage) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val sender = if (message.isOwn) stringResource(Res.string.search_you) else message.sender.takeIf { it != name }
+            val roomName = room.summary.info.privateRoomName ?: room.summary.info.name
+            val sender = if (message.isOwn) stringResource(Res.string.search_you)
+            else message.sender.takeIf { it != personName && it != roomName }
             Text(
                 buildAnnotatedString {
                     sender?.let { append("$it: ") }

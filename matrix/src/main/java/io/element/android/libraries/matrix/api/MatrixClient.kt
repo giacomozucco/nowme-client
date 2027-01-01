@@ -164,6 +164,8 @@ interface MatrixClient {
     fun syncNotifications(): Flow<SyncNotification>
     fun getImagePackFlow(roomIds: List<RoomId>): Flow<List<RoomImagePackStateEvent>>
     suspend fun getGlobalAccountData(): Result<List<AccountDataRawEvent>>
+    suspend fun scheduleMessage(roomId: RoomId, content: String, delayMs: Long): Result<String>
+    suspend fun updateScheduledMessage(delayId: String, sendNow: Boolean): Result<Unit>
     suspend fun getRoomAccountData(roomId: RoomId): Result<List<AccountDataRawEvent>>
     suspend fun getRoomAccountData(roomId: RoomId, eventType: String): Result<String?>
     suspend fun fetchRoomAccountData(roomId: RoomId, eventType: String): Result<String?>

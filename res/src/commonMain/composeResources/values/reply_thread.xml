@@ -1,0 +1,12 @@
+<resources>
+    <string name="reply_thread_title">Reply thread</string>
+    <string name="reply_thread_loading">Loading reply thread…</string>
+    <string name="reply_thread_missing_parent">Original message unavailable</string>
+    <string name="reply_thread_deleted_parent">Original message was deleted</string>
+    <string name="reply_thread_undecryptable_parent">Original message could not be decrypted</string>
+    <string name="reply_thread_more_replies_hint">Showing replies from loaded history. More replies may exist.</string>
+    <string name="reply_thread_load_more">Load more replies</string>
+    <string name="reply_thread_loading_more">Loading more replies…</string>
+    <string name="reply_thread_jump_to_chat">Jump to message in chat</string>
+    <string name="reply_thread_no_replies">No replies yet</string>
+</resources>

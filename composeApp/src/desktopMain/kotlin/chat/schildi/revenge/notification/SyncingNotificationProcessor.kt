@@ -23,6 +23,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import org.jetbrains.compose.resources.getString
+import shire.res.generated.resources.Res
+import shire.res.generated.resources.merged_network_matrix
 
 object SyncingNotificationProcessor {
     private val log = Logger.withTag("NotificationProcessor")
@@ -83,12 +86,19 @@ object SyncingNotificationProcessor {
                     roomDisplayName = notification.roomInfo.displayName,
                     isDirect = notification.roomInfo.isDirect,
                 )
+                val merged = resolveMergedNotification(
+                    sessionId = notification.sessionId,
+                    roomId = notification.roomId,
+                    fallbackTitle = notification.roomInfo.displayName,
+                    fallbackAvatarUrl = notification.roomInfo.avatarUrl ?: notification.senderInfo.avatarUrl,
+                    matrixNetworkLabel = getString(Res.string.merged_network_matrix),
+                    clientProvider = { UiState.currentClientFor(it) },
+                )
                 platformNotify(
                     id = id,
-                    title = notification.roomInfo.displayName,
+                    title = merged.title ?: notification.roomInfo.displayName,
                     message = formatted,
-                    largeImage = notification.roomInfo.avatarUrl?.let { MediaSource(it) }
-                        ?: notification.senderInfo.avatarUrl?.let { MediaSource(it) },
+                    largeImage = merged.avatarUrl?.let(::MediaSource),
                 )
             } else {
                 platformNotifyMessage(

@@ -29,6 +29,13 @@ import chat.schildi.revenge.config.keybindings.Action
 import chat.schildi.revenge.config.keybindings.ActionRoomNotificationSetting
 import chat.schildi.revenge.config.keybindings.DestinationEnum
 import chat.schildi.revenge.model.InboxViewModel
+import chat.schildi.revenge.model.PersonChats
+import io.element.android.libraries.matrix.api.room.CurrentUserMembership
+import chat.schildi.revenge.model.ScopedRoomId
+import chat.schildi.revenge.model.archived
+import chat.schildi.revenge.model.mergeable
+import chat.schildi.revenge.model.snoozedUntil
+import shire.res.generated.resources.merged_leave
 import chat.schildi.revenge.model.PendingAction
 import chat.schildi.revenge.model.ScopedRoomSummary
 import chat.schildi.revenge.preferences.value
@@ -38,6 +45,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.combine
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.inbox_archive
 import shire.res.generated.resources.inbox_unarchive
@@ -57,7 +65,13 @@ import shire.res.generated.resources.action_reject_invite
 import kotlin.uuid.Uuid
 
 @Composable
-fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid): ImmutableList<ContextMenuEntry> {
+fun ScopedRoomSummary.contextMenu(
+    inboxViewModel: InboxViewModel, focusId: Uuid, person: PersonChats, open: (ScopedRoomId, Boolean) -> Unit,
+): ImmutableList<ContextMenuEntry> {
+    val merge = person.chats.firstOrNull { it.mergeable }?.let { contactEntry(it.key, false, open) }
+    val split = if (person.isMerged) person.chats.firstOrNull {
+        it.summary.info.currentUserMembership == CurrentUserMembership.JOINED
+    }?.let { contactEntry(it.key, true, open) } else null
     return if (summary.isInvite()) {
         val isInviteSeen = UiState.appStateStore.isInviteSeenFlow(key).collectAsState(false).value
         listOfNotNull(
@@ -89,29 +103,36 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
                 enabled = PendingAction.RoomLeave(summary.roomId).isAllowed(),
                 keyboardShortcut = Key.R,
             ),
+            merge, split,
             enterCommandModeContextMenuAction(),
         ).toPersistentList()
     } else {
         val keyHandler = LocalKeyboardActionHandler.current
         val isMenuVisible = keyHandler.currentOpenContextMenu.collectAsState().value?.hasMenu(focusId) == true
-        val notificationSettings = remember(inboxViewModel, this, isMenuVisible) {
+        val notificationRooms = person.chats.associate { it.key to (it.summary.info.isEncrypted to it.summary.isDm) }
+        val notificationSettings = remember(inboxViewModel, notificationRooms, isMenuVisible) {
             if (isMenuVisible) {
-                inboxViewModel.followNotificationSettings(this)
+                combine(person.chats.map { inboxViewModel.followNotificationSettings(it) }) { settings ->
+                    settings.first().takeIf { first -> settings.all { it == first } }
+                }
             } else {
                 flowOf(null)
             }
         }.collectAsState(null).value
 
-        val unreadCounts = summary.unreadCounts()
+        val unreadCounts = person.unreadCounts()
+        val snoozes = inboxViewModel.snoozes.collectAsState().value
+        val archived = person.archived
         listOfNotNull(
-            *chat.schildi.revenge.compose.components.triageEntries(key, summary.info),
-            snoozeEntry(key, inboxViewModel.snoozes.collectAsState().value.active(this)),
-            importanceEntry(conversation = false),
+            *chat.schildi.revenge.compose.components.triageEntries(key, person = person),
+            snoozeEntry(person.chats.map { it.key }, person.snoozedUntil(snoozes) != null),
+            merge, split,
+            importanceEntry(conversation = false, chats = person.chats),
             ContextMenuActionEntry(
-                (if (summary.info.isLowPriority) Res.string.inbox_unarchive else Res.string.inbox_archive).toStringHolder(),
-                rememberVectorPainter(if (summary.info.isLowPriority) Icons.Default.Unarchive else Icons.Default.Archive),
+                (if (archived) Res.string.inbox_unarchive else Res.string.inbox_archive).toStringHolder(),
+                rememberVectorPainter(if (archived) Icons.Default.Unarchive else Icons.Default.Archive),
                 Action.Room.MarkLowPriority,
-                persistentListOf((!summary.info.isLowPriority).toString()),
+                persistentListOf((!archived).toString()),
                 keyboardShortcut = Key.L,
             ),
             ContextMenuActionEntry(
@@ -157,7 +178,7 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
                         Action.Room.SetRoomNotifications,
                         actionArgs = persistentListOf(ActionRoomNotificationSetting.All.name),
                         keyboardShortcut = Key.A,
-                        decoration = notificationModeCheckMark(RoomNotificationMode.ALL_MESSAGES, notificationSettings),
+                        decoration = person.notificationModeCheckMark(RoomNotificationMode.ALL_MESSAGES, notificationSettings),
                         autoCloseMenu = false,
                     ),
                     ContextMenuActionEntry(
@@ -166,7 +187,7 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
                         Action.Room.SetRoomNotifications,
                         actionArgs = persistentListOf(ActionRoomNotificationSetting.AllSilent.name),
                         keyboardShortcut = Key.S,
-                        decoration = notificationModeCheckMark(RoomNotificationMode.ALL_MESSAGES_SILENT, notificationSettings),
+                        decoration = person.notificationModeCheckMark(RoomNotificationMode.ALL_MESSAGES_SILENT, notificationSettings),
                         autoCloseMenu = false,
                     ),
                     ContextMenuActionEntry(
@@ -175,7 +196,7 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
                         Action.Room.SetRoomNotifications,
                         actionArgs = persistentListOf(ActionRoomNotificationSetting.Mentions.name),
                         keyboardShortcut = Key.M,
-                        decoration = notificationModeCheckMark(RoomNotificationMode.MENTIONS_AND_KEYWORDS_ONLY, notificationSettings),
+                        decoration = person.notificationModeCheckMark(RoomNotificationMode.MENTIONS_AND_KEYWORDS_ONLY, notificationSettings),
                         autoCloseMenu = false,
                     ),
                     ContextMenuActionEntry(
@@ -184,14 +205,15 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
                         Action.Room.SetRoomNotifications,
                         actionArgs = persistentListOf(ActionRoomNotificationSetting.Mute.name),
                         keyboardShortcut = Key.N,
-                        decoration = notificationModeCheckMark(RoomNotificationMode.MUTE, notificationSettings),
+                        decoration = person.notificationModeCheckMark(RoomNotificationMode.MUTE, notificationSettings),
                         autoCloseMenu = false,
                     ),
                 ),
                 keyboardShortcut = Key.N,
             ),
             ContextMenuActionEntry(
-                Res.string.action_leave.toStringHolder(),
+                if (person.isMerged) Res.string.merged_leave.toStringHolder(chatLabel().toStringHolder())
+                else Res.string.action_leave.toStringHolder(),
                 rememberVectorPainter(Icons.Default.MeetingRoom),
                 Action.Room.Leave,
                 critical = true,
@@ -203,11 +225,11 @@ fun ScopedRoomSummary.contextMenu(inboxViewModel: InboxViewModel, focusId: Uuid)
     }
 }
 
-private fun ScopedRoomSummary.notificationModeCheckMark(
+private fun PersonChats.notificationModeCheckMark(
     item: RoomNotificationMode,
     settings: RoomNotificationSettings?
 ) = when {
-    settings == null -> if (summary.info.userDefinedNotificationMode == item) {
+    settings == null -> if (chats.all { it.summary.info.userDefinedNotificationMode == item }) {
         ContextMenuDecoration.DisabledCheckMark
     } else {
         null

@@ -1,6 +1,5 @@
 package chat.schildi.revenge.compose.destination.conversation
 
-import chat.schildi.revenge.compose.components.TriageFeedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -13,29 +12,36 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -49,9 +55,10 @@ import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.Anim
-import chat.schildi.revenge.model.conversation.ConversationViewModel
 import chat.schildi.revenge.Destination
 import chat.schildi.revenge.Dimens
 import chat.schildi.revenge.LocalDestinationState
@@ -59,6 +66,7 @@ import chat.schildi.revenge.LocalMatrixBodyDrawStyle
 import chat.schildi.revenge.LocalMatrixBodyFormatter
 import chat.schildi.revenge.NavigationPreference
 import chat.schildi.revenge.actions.FocusRole
+import chat.schildi.revenge.actions.HierarchicalKeyboardActionProvider
 import chat.schildi.revenge.actions.LocalKeyboardActionHandler
 import chat.schildi.revenge.actions.LocalKeyboardActionProvider
 import chat.schildi.revenge.actions.LocalListActionProvider
@@ -67,6 +75,7 @@ import chat.schildi.revenge.actions.LocalUserIdSuggestionsProvider
 import chat.schildi.revenge.actions.currentActionContext
 import chat.schildi.revenge.actions.hierarchicalKeyboardActionProvider
 import chat.schildi.revenge.actions.rememberListActions
+import chat.schildi.revenge.compose.components.TriageFeedback
 import chat.schildi.revenge.compose.components.rememberLazyListStateKeyed
 import chat.schildi.revenge.compose.composer.ComposerRow
 import chat.schildi.revenge.compose.destination.SplashScreenContent
@@ -82,10 +91,20 @@ import chat.schildi.revenge.config.keybindings.DestinationEnum
 import chat.schildi.revenge.matrixBodyDrawStyle
 import chat.schildi.revenge.matrixBodyFormatter
 import chat.schildi.revenge.model.CheckpointLoadState
+import chat.schildi.revenge.model.DraftValue
 import chat.schildi.revenge.model.LoadCheckPoint
 import chat.schildi.revenge.model.LocalMediaPolicy
+import chat.schildi.revenge.model.MergedChats
+import chat.schildi.revenge.model.RevengeRoomListDataSource
+import chat.schildi.revenge.model.ScopedRoomId
+import chat.schildi.revenge.model.conversation.ConversationRooms
+import chat.schildi.revenge.model.conversation.ConversationViewModel
 import chat.schildi.revenge.model.conversation.EventJumpTarget
 import chat.schildi.revenge.model.conversation.LocalEventActionViewModel
+import chat.schildi.revenge.model.conversation.MergedTimeline
+import chat.schildi.revenge.model.conversation.ScTimelineItem
+import chat.schildi.revenge.model.conversation.composeIn
+import chat.schildi.revenge.model.conversation.mergedTimeline
 import chat.schildi.revenge.preferences.value
 import chat.schildi.revenge.publishTitle
 import chat.schildi.revenge.viewModelKey
@@ -97,15 +116,19 @@ import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
+import kotlin.math.absoluteValue
+import kotlin.math.sign
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.action_jump_to_latest
 import shire.res.generated.resources.action_jump_to_unread
-import kotlin.math.absoluteValue
-import kotlin.math.sign
+import shire.res.generated.resources.merged_open
+import shire.res.generated.resources.merged_selection
 
 @Composable
 fun ConversationScreen(
@@ -121,29 +144,153 @@ fun ConversationScreen(
         return
     }
 
-    val keyHandler = LocalKeyboardActionHandler.current
-    val viewModel: ConversationViewModel = viewModel(
-        key = viewModelKey(destination),
-        factory = ConversationViewModel.factory(
-            destination.sessionId,
-            destination.roomId,
-            destination.timelineParams,
-            destination.alias,
-            destination.joinServerNames,
-            destination.preferOpenAtUnread,
-            destination.openedAtNanos,
-        )
-    )
+    val scoped = ScopedRoomId(destination.sessionId, destination.roomId)
+    val people = MergedChats.state.collectAsState().value[scoped.sessionId]
+    if (people == null) {
+        SplashScreenContent(contentModifier)
+        return
+    }
+    val person = people.firstOrNull { scoped.roomId.value in it.rooms }
+    val members = if (person == null || destination.timelineParams != null) emptyList() else {
+        val available = key(scoped, person) {
+            remember {
+                RevengeRoomListDataSource.allRooms.map { summaries ->
+                    person.roomIds.filter { id ->
+                        summaries.any {
+                            it.sessionId == scoped.sessionId && it.summary.roomId == id &&
+                                    it.summary.info.currentUserMembership == CurrentUserMembership.JOINED
+                        }
+                    }
+                }.distinctUntilChanged()
+            }.collectAsState(null).value
+        }
+        if (available == null) {
+            SplashScreenContent(contentModifier)
+            return
+        }
+        available
+    }
+    key(destination) {
+        val holderKey = viewModelKey(destination)
+        if (members.size > 1 && scoped.roomId in members) {
+            val holder = viewModel<ConversationRooms>(
+                key = "merged/$holderKey",
+                factory = viewModelFactory { initializer { ConversationRooms(scoped) } },
+            )
+            val rooms = members.map { id ->
+                key(id) {
+                    viewModel<ConversationViewModel>(
+                        viewModelStoreOwner = holder.owner(id),
+                        factory = ConversationViewModel.factory(scoped.sessionId, id, null, null, null, false),
+                    )
+                }
+            }
+            val navigation = LocalDestinationState.current
+            var chosen by remember { mutableStateOf(scoped.roomId) }
+            val merged = key(rooms) {
+                remember(rooms) { mergedTimeline(rooms) }.collectAsState(null).value
+            }
+            val selectedId = chosen.takeIf { it in members } ?: scoped.roomId
+            val selected = rooms.first { it.roomId == selectedId }
+            if (chosen !in members) SideEffect { chosen = scoped.roomId }
+            var savedDraft by remember(rooms) { mutableStateOf<ConversationViewModel?>(null) }
+            val active by rememberUpdatedState(selected)
+            rooms.forEach { room ->
+                key(room) {
+                    ForwardDialog(room)
+                    DisposableEffect(room, rooms, navigation) {
+                        room.selectNetwork = {
+                            val allowed = (active === room || !active.recordingVoice.value) &&
+                                    rooms.none { it !== room && (it.selectedMessages.value.isNotEmpty() || it.isSearchActive()) }
+                            if (allowed) {
+                                if (active !== room) {
+                                    savedDraft = active.takeIf {
+                                        (it.composerState.value as? DraftValue)?.let { draft ->
+                                            draft.rawBody.isNotEmpty() || draft.inReplyTo != null ||
+                                                    draft.editEventId != null || draft.attachment != null
+                                        } == true
+                                    }
+                                }
+                                chosen = room.roomId
+                            }
+                            allowed
+                        }
+                        room.openFocused = { id ->
+                            navigation?.navigate(Destination.Conversation(room.sessionId, room.roomId, CreateTimelineParams.Focused(id)))
+                        }
+                        onDispose {
+                            room.selectNetwork = null
+                            room.openFocused = null
+                        }
+                    }
+                    DisposableEffect(room) { onDispose { room.onUiDispose() } }
+                }
+            }
+            val composing = composeIn.collectAsState().value
+            val recording = key(selected) { selected.recordingVoice.collectAsState().value }
+            LaunchedEffect(composing, rooms, selected, recording) {
+                val room = rooms.firstOrNull { it.roomId == composing?.roomId && it.sessionId == composing.sessionId } ?: return@LaunchedEffect
+                if (composeIn.value != composing || (room !== selected && selected.recordingVoice.value)) return@LaunchedEffect
+                rooms.filterNot { it === room }.forEach {
+                    it.clearSelection()
+                    it.onSearchCleared()
+                }
+                if (room.selectNetwork?.invoke() == true) composeIn.compareAndSet(composing, null)
+            }
+            val list = rememberLazyListState()
+            val preferUnread = destination.preferOpenAtUnread ?: ScPrefs.OPEN_AT_UNREAD.value()
+            val unreadSeek = remember { mutableStateOf(if (preferUnread) UnreadSeek.Jump else UnreadSeek.Wait) }
+            val search = key(selected) { !selected.timelineItemsState.collectAsState().value?.query.isNullOrBlank() }
+            if (merged != null || search) {
+                val selector: @Composable () -> Unit = { Networks(rooms, selected, savedDraft) { savedDraft = null } }
+                key(selected) {
+                    ConversationContent(destination, modifier, contentModifier, selected, rooms,
+                        merged?.takeUnless { search }, list.takeUnless { search }, selector,
+                        unreadSeek = unreadSeek)
+                }
+            } else SplashScreenContent(contentModifier, selected.loadState)
+        } else {
+            if (composeIn.collectAsState().value == scoped) {
+                SideEffect { composeIn.compareAndSet(scoped, null) }
+            }
+            val viewModel: ConversationViewModel = viewModel(
+                key = holderKey,
+                factory = ConversationViewModel.factory(
+                    destination.sessionId,
+                    destination.roomId,
+                    destination.timelineParams,
+                    destination.alias,
+                    destination.joinServerNames,
+                    destination.preferOpenAtUnread,
+                    destination.openedAtNanos,
+                )
+            )
 
-    // NowMe
-    ForwardDialog(viewModel)
-    publishTitle(viewModel)
-
-    DisposableEffect(viewModel) {
-        onDispose {
-            viewModel.onUiDispose()
+            ForwardDialog(viewModel)
+            DisposableEffect(viewModel) { onDispose { viewModel.onUiDispose() } }
+            ConversationContent(destination, modifier, contentModifier, viewModel,
+                showMergedLink = person != null && destination.timelineParams is CreateTimelineParams.Focused)
         }
     }
+}
+
+private enum class UnreadSeek { Wait, Jump, Done }
+
+@Composable
+private fun ConversationContent(
+    destination: Destination.Conversation,
+    modifier: Modifier,
+    contentModifier: Modifier,
+    viewModel: ConversationViewModel,
+    rooms: List<ConversationViewModel> = emptyList(),
+    merged: MergedTimeline? = null,
+    mergedList: LazyListState? = null,
+    selector: (@Composable () -> Unit)? = null,
+    showMergedLink: Boolean = false,
+    unreadSeek: MutableState<UnreadSeek>? = null,
+) {
+    val keyHandler = LocalKeyboardActionHandler.current
+    publishTitle(viewModel)
 
     BoxWithConstraints(
         modifier.fillMaxSize().let {
@@ -161,20 +308,19 @@ fun ConversationScreen(
         val contentHeight = maxHeight
         val density = LocalDensity.current
 
-        val batch = viewModel.timelineItemsState.collectAsState().value
+        val batch = merged?.batch ?: viewModel.timelineItemsState.collectAsState().value
         val timelineItems = batch?.items
         val pendingUnread = viewModel.unreadOutsideBatch.collectAsState().value
-        val debugLines = if (ScPrefs.SHOW_DEV_INFOS.value()) {
+        val debugLines = if (merged == null && ScPrefs.SHOW_DEV_INFOS.value()) {
             viewModel.debugLines.collectAsState().value
         } else {
             null
         }
         val resolvingOpening = viewModel.resolvingOpening.collectAsState().value
         val forwardPaginationStatus = viewModel.forwardPaginationStatus.collectAsState(null).value
-        val backwardPaginationStatus = viewModel.backwardPaginationStatus.collectAsState(null).value
+        val backwardPaginationStatus = if (merged != null) merged.status else viewModel.backwardPaginationStatus.collectAsState(null).value
         val showBackwardPagingIndicator = backwardPaginationStatus?.hasMoreToLoad == true
         val showForwardPagingIndicator = forwardPaginationStatus?.hasMoreToLoad == true
-        val timestampSettings = viewModel.timestampSettings.collectAsState().value
 
         val roomInfo = viewModel.roomInfo.collectAsState().value
         val roomPreview = viewModel.roomPreview.collectAsState().value
@@ -294,13 +440,57 @@ fun ConversationScreen(
         SideEffect(initialListOffset) {
             Logger.withTag("ConversationScreen").w("Init list state for $initialListOffset")
         }
-        val listState = rememberLazyListStateKeyed(
+        val listState = mergedList ?: rememberLazyListStateKeyed(
             destination,
             initialListOffset,
             initialFirstVisibleItemIndex = initialListOffset.first,
             initialFirstVisibleItemScrollOffset = initialListOffset.second,
         )
 
+        val seekingUnread = unreadSeek?.value == UnreadSeek.Jump
+        if (merged != null) {
+            val seek = checkNotNull(unreadSeek)
+            DisposableEffect(viewModel, seek) {
+                viewModel.jumpUnread = { seek.value = UnreadSeek.Jump }
+                onDispose { viewModel.jumpUnread = null }
+            }
+            var lastTarget by remember { mutableStateOf(targetEvent) }
+            LaunchedEffect(targetEvent) {
+                if (targetEvent is EventJumpTarget.Index && targetEvent != lastTarget) {
+                    lastTarget = targetEvent
+                    seek.value = UnreadSeek.Done
+                    listState.scrollToItem(0)
+                }
+            }
+            var positioning by remember { mutableStateOf(false) }
+            LaunchedEffect(seek.value, merged.firstUnread, merged.missingUnread, merged.waitingForMarker, timelineItems) {
+                if (seek.value == UnreadSeek.Done || merged.missingUnread) return@LaunchedEffect
+                if (merged.waitingForMarker) {
+                    // A chat that was never read has no marker at all: do not keep it unread forever.
+                    kotlinx.coroutines.delay(3_000)
+                    seek.value = UnreadSeek.Done
+                    return@LaunchedEffect
+                }
+                merged.firstUnread?.let { first ->
+                    val key = timelineItems[first].mergedKey()
+                    if (seek.value == UnreadSeek.Jump) {
+                        positioning = true
+                        try {
+                            listState.scrollToItem(timelineItems.lastIndex - first)
+                        } finally {
+                            positioning = false
+                        }
+                    }
+                    snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
+                }
+                seek.value = UnreadSeek.Done
+            }
+            LaunchedEffect(listState) {
+                snapshotFlow { listState.isScrollInProgress && !positioning }.collect {
+                    if (it) seek.value = UnreadSeek.Done
+                }
+            }
+        }
         if (resolvingOpening || pendingUnread != null) {
             LaunchedEffect(listState) {
                 snapshotFlow { listState.isScrollInProgress }.first { it }
@@ -310,18 +500,19 @@ fun ConversationScreen(
 
         TimelinePaginationEffect(
             listState = listState,
-            timeline = activeTimelineState?.preferredTimeline,
-            itemCount = timelineItems.size,
+            timeline = if (merged == null) activeTimelineState?.preferredTimeline else merged.limiter?.activeTimelineState?.value?.preferredTimeline,
+            itemCount = if (seekingUnread && merged?.missingUnread == true) 0 else timelineItems.size,
             enabled = allowPaginateAfterInitialLoad || timelineItems.isEmpty(),
             direction = Timeline.PaginationDirection.BACKWARDS,
             status = backwardPaginationStatus,
-            paginate = viewModel::paginateBackward,
+            progress = merged?.boundary,
+            paginate = { (merged?.limiter ?: viewModel).paginateBackward() },
         )
         TimelinePaginationEffect(
             listState = listState,
             timeline = activeTimelineState?.preferredTimeline,
             itemCount = timelineItems.size,
-            enabled = allowPaginateAfterInitialLoad || timelineItems.isEmpty(),
+            enabled = merged == null && (allowPaginateAfterInitialLoad || timelineItems.isEmpty()),
             direction = Timeline.PaginationDirection.FORWARDS,
             status = forwardPaginationStatus,
             paginate = viewModel::paginateForward,
@@ -330,7 +521,7 @@ fun ConversationScreen(
         // Provider will be null if not allowed via settings
         val urlPreviewProvider = viewModel.urlPreviewStateProvider.collectAsState().value
         // Prefetch url preview metadata a window ahead of the visible items so we can avoid some visual jumps
-        if (urlPreviewProvider != null) {
+        if (merged == null && urlPreviewProvider != null) {
             LaunchedEffect(listState, urlPreviewProvider, timelineItems) {
                 snapshotFlow {
                     listState.layoutInfo.visibleItemsInfo
@@ -348,7 +539,8 @@ fun ConversationScreen(
         val isReadMarkerVisible = remember { mutableStateOf(false) }
         val isBottomVisible = remember { mutableStateOf(true) }
 
-        val messageStyle = LocalMessageStyle.current.let {
+        val baseStyle = LocalMessageStyle.current
+        val messageStyle = baseStyle.let {
             if (roomInfo?.isDirect == true) {
                 it.maybeHideIncomingSender(
                     maxWidth,
@@ -359,6 +551,7 @@ fun ConversationScreen(
             }
         }
 
+        val parentActions = LocalKeyboardActionProvider.current
         val listAction = rememberListActions(listState, isReverseList = true)
         FocusContainer(
             LocalThreadId provides viewModel.threadId.collectAsState().value,
@@ -385,7 +578,6 @@ fun ConversationScreen(
                     null
                 }
             }
-            val highlightedActionEventId = viewModel.highlightedActionEventId.collectAsState().value
             Column(contentModifier
                 .fillMaxSize()
                 .alpha(dragAlpha.value)
@@ -396,9 +588,16 @@ fun ConversationScreen(
                     target = fileDragTarget,
                 ),
             ) {
+                if (showMergedLink) {
+                    val navigation = LocalDestinationState.current
+                    TextButton(onClick = { navigation?.navigate(destination.copy(timelineParams = null)) }) {
+                        Text(stringResource(Res.string.merged_open))
+                    }
+                }
                 val selected = viewModel.selectedMessages.collectAsState().value
                 if (selected.isNotEmpty()) {
                     MessageSelectionBar(viewModel, selected.values)
+                    if (merged != null) Text(stringResource(Res.string.merged_selection))
                 } else ConversationTopNavigation(
                     viewModel,
                     hasTimeline = true,
@@ -455,7 +654,33 @@ fun ConversationScreen(
                         is CreateTimelineParams.Threaded -> true
                         else -> false
                     }
-                    if (ScPrefs.AUTO_MARK_AS_READ_TRIGGER.value() != ScPrefs.AutoMarkAsReadTrigger.NEVER.name &&
+                    if (merged != null) {
+                        val track = ScPrefs.AUTO_MARK_AS_READ_TRIGGER.value() != ScPrefs.AutoMarkAsReadTrigger.NEVER.name &&
+                                rooms.map { key(it) { it.resolvingOpening.collectAsState().value } }.none { it }
+                        LaunchedEffect(listState, merged, track, unreadSeek?.value) {
+                            snapshotFlow {
+                                listState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                                    val row = renderedItems.getOrNull(info.index) ?: return@mapNotNull null
+                                    if (info.offset < 0 || info.offset >= listState.layoutInfo.viewportEndOffset ||
+                                        row.sourceRoom == null || info.key != row.mergedKey()
+                                    ) null else row
+                                }
+                            }.collect { visible ->
+                                for (room in rooms) {
+                                    val rows = visible.filter { it.sourceRoom == room.roomId }
+                                    if (rows.isEmpty()) continue
+                                    room.prefetchUrlPreviews(rows.minOf { it.sourceIndex }, rows.maxOf { it.sourceIndex })
+                                    if (track && unreadSeek?.value == UnreadSeek.Done) {
+                                        if (rows.any { room.cachedFullyRead.value?.has(it.olderInRoom?.eventId) == true }) {
+                                            room.markUnreadLineSeen()
+                                        }
+                                        val seen = rows.minBy { it.sourceIndex }.item as MatrixTimelineItem.Event
+                                        seen.eventId?.let { room.trackSeenMessage(it, room.timelineItemsState.value?.reversed.orEmpty()) }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (ScPrefs.AUTO_MARK_AS_READ_TRIGGER.value() != ScPrefs.AutoMarkAsReadTrigger.NEVER.name &&
                         shouldTrackLatestRead && !resolvingOpening && pendingUnread == null &&
                         allowPaginateAfterInitialLoad
                     ) {
@@ -494,7 +719,7 @@ fun ConversationScreen(
                         itemsIndexed(
                             renderedItems,
                             key = { index, item ->
-                                when (item.item) {
+                                if (merged != null) item.mergedKey() else when (item.item) {
                                     is MatrixTimelineItem.Event -> item.item.eventId ?: item.item.transactionId ?: index
                                     MatrixTimelineItem.Other -> index
                                     is MatrixTimelineItem.Virtual -> item.item.uniqueId
@@ -504,6 +729,8 @@ fun ConversationScreen(
                             // Reversed list, let's not confuse us too much and still say "previous = older"
                             val next = renderedItems.getOrNull(index - 1)
                             val previous = renderedItems.getOrNull(index + 1)
+                            val owner = if (item.sourceRoom == null) viewModel else rooms.first { it.roomId == item.sourceRoom }
+                            val highlightedActionEventId = owner.highlightedActionEventId.collectAsState().value
                             val highlight = when {
                                 item.item !is MatrixTimelineItem.Event -> EventHighlight.NONE
                                 highlightedActionEventId is EventOrTransactionId.Event &&
@@ -517,24 +744,50 @@ fun ConversationScreen(
                             }
                             // Reverse list causes reverses indices
                             val currentDebugLines = debugLines?.get(timelineItems.size - index - 1) ?: persistentListOf()
-                            ConversationItemRow(
-                                viewModel = viewModel,
-                                item = item,
-                                next = next,
-                                previous = previous,
-                                previousEvent = getNextItem(
-                                    index,
-                                    renderedItems::getOrNull,
-                                ) {
-                                    it.item is MatrixTimelineItem.Event
-                                }.first?.item as? MatrixTimelineItem.Event,
-                                roomMembersById = roomMembersById.value,
-                                highlight = highlight,
-                                timestampSettings = timestampSettings,
-                                showBackwardPagingIndicator = showBackwardPagingIndicator,
-                                showForwardPagingIndicator = showForwardPagingIndicator,
-                                debugSeparatorLines = currentDebugLines.toPersistentList(),
-                            )
+                            val render: @Composable () -> Unit = {
+                                ConversationItemRow(
+                                    viewModel = owner,
+                                    item = item,
+                                    next = next,
+                                    previous = previous,
+                                    mergedUnreadLine = merged?.let { it.firstUnread == timelineItems.lastIndex - index },
+                                    previousEvent = if (merged != null) item.olderInRoom else getNextItem(
+                                        index, renderedItems::getOrNull,
+                                    ) { it.item is MatrixTimelineItem.Event }.first?.item as? MatrixTimelineItem.Event,
+                                    roomMembersById = owner.roomMembersById.collectAsState().value,
+                                    highlight = highlight,
+                                    timestampSettings = owner.timestampSettings.collectAsState().value,
+                                    showBackwardPagingIndicator = showBackwardPagingIndicator,
+                                    showForwardPagingIndicator = showForwardPagingIndicator,
+                                    debugSeparatorLines = currentDebugLines.toPersistentList(),
+                                )
+                            }
+                            if (item.sourceRoom == null) {
+                                render()
+                                return@itemsIndexed
+                            }
+                            val info = owner.roomInfo.collectAsState().value
+                            val style = if (info?.isDirect == true) baseStyle.maybeHideIncomingSender(
+                                this@BoxWithConstraints.maxWidth, isUniqueSender = info.joinedMembersCount == 2L
+                            ) else baseStyle
+                            CompositionLocalProvider(
+                                LocalThreadId provides owner.threadId.collectAsState().value,
+                                LocalSearchProvider provides owner,
+                                LocalEventActionViewModel provides owner,
+                                LocalKeyboardActionProvider provides remember(owner, parentActions) {
+                                    HierarchicalKeyboardActionProvider(owner.actionProvider, parentActions)
+                                },
+                                LocalUrlPreviewStateProvider provides owner.urlPreviewStateProvider.collectAsState().value,
+                                LocalUserIdSuggestionsProvider provides owner,
+                                LocalRoomContextSuggestionsProvider provides owner.roomContextSuggestionsProvider,
+                                LocalMediaPolicy provides owner.mediaPolicy.collectAsState().value,
+                                LocalMessageStyle provides style,
+                            ) {
+                                Row {
+                                    NetworkIcon(owner)
+                                    Box(Modifier.weight(1f)) { render() }
+                                }
+                            }
                         }
                         if (renderedItems.isEmpty() && showBackwardPagingIndicator) {
                             item {
@@ -554,7 +807,10 @@ fun ConversationScreen(
                     ) {
                         it.item is MatrixTimelineItem.Event
                     }.first?.item as? MatrixTimelineItem.Event else null
-                    val showJumpToUnread = when (viewModel.timelineParams) {
+                    val mergedUnread = merged?.unread ?: 0L
+                    val showJumpToUnread = if (merged != null) {
+                        (merged.firstUnread != null || merged.missingUnread) && !seekingUnread
+                    } else when (viewModel.timelineParams) {
                         null,
                         is CreateTimelineParams.Focused -> fullyReadEvent != null &&
                                 !isReadMarkerVisible.value &&
@@ -584,10 +840,12 @@ fun ConversationScreen(
                             stringResource(Res.string.action_jump_to_latest),
                             action = Action.Conversation.JumpToBottom,
                             isVisible = showJumpToBottom,
-                            unread = roomInfo?.numUnreadMessages ?: 0L,
+                            unread = if (merged != null) mergedUnread else roomInfo?.numUnreadMessages ?: 0L,
                         )
                     }
-                    DeleteMessages(viewModel, Modifier.align(Alignment.BottomCenter).then(bottomOverlay))
+                    rooms.ifEmpty { listOf(viewModel) }.forEach { room ->
+                        key(room) { DeleteMessages(room, Modifier.align(Alignment.BottomCenter).then(bottomOverlay)) }
+                    }
                 }
 
                 val identityStateViolations = viewModel.identityStateViolations.collectAsState(null).value ?: persistentListOf()
@@ -608,6 +866,7 @@ fun ConversationScreen(
                         keyHandler.focusByRole(FocusRole.MESSAGE_COMPOSER)
                     }
                 }
+                selector?.invoke()
                 AnimatedVisibility(
                     visible = shouldShowComposer,
                     enter = slideInVertically(tween(Anim.DURATION)) { it } +
@@ -630,6 +889,7 @@ private fun TimelinePaginationEffect(
     enabled: Boolean,
     direction: Timeline.PaginationDirection,
     status: Timeline.PaginationStatus?,
+    progress: Long? = null,
     paginate: suspend () -> Result<Boolean>?,
 ) {
     val currentItemCount by rememberUpdatedState(itemCount)
@@ -637,7 +897,7 @@ private fun TimelinePaginationEffect(
     val currentStatus by rememberUpdatedState(status)
     val currentPaginate by rememberUpdatedState(paginate)
 
-    LaunchedEffect(listState, timeline, direction) {
+    LaunchedEffect(listState, timeline, direction, progress) {
         fun paginationDemand(): Triple<Int?, Int, Boolean> {
             val visible = listState.layoutInfo.visibleItemsInfo
             val index = when (direction) {
@@ -664,7 +924,7 @@ private fun TimelinePaginationEffect(
 
                 Logger.withTag("ConversationScreen")
                     .d("Paginate $direction via $index/$count, $paginationStatus")
-                if (currentPaginate()?.isSuccess != true) return@collect
+                if (currentPaginate()?.isSuccess != true || progress != null) return@collect
 
                 // Let composition and layout catch up before requesting another page.
                 withFrameNanos { }
@@ -694,4 +954,10 @@ private inline fun <T>getNextItem(
         }
     }
     return Pair(null, null)
+}
+
+private fun ScTimelineItem.mergedKey(): String = when (val row = item) {
+    is MatrixTimelineItem.Event -> "${sourceRoom?.value?.length}:${sourceRoom?.value}:${row.eventId ?: row.transactionId ?: row.uniqueId}"
+    is MatrixTimelineItem.Virtual -> row.uniqueId.value
+    MatrixTimelineItem.Other -> error("Unexpected merged timeline item")
 }

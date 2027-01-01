@@ -188,6 +188,7 @@ sealed interface Action {
         ComposeCustomEvent(args = listOf(ActionArgumentPrimitive.EventType), aliases = listOf("sendEvent")),
         ComposeCustomStateEvent(args = listOf(ActionArgumentPrimitive.StateEventType, StateKey), aliases = listOf("sendState")),
         ComposerSend,
+        ScheduleMessage,
         ComposerInsertAtCursor(args = listOf(ActionArgumentPrimitive.Text)),
         ComposerCopySelection,
         ComposerPasteText,

@@ -913,6 +913,9 @@ class ConversationViewModel(
         val query: String?,
     ) {
         val reversed = items?.asReversed()?.toPersistentList()
+        val repliedToEventIds: Set<EventId> = items?.mapNotNullTo(HashSet()) { scItem ->
+            (scItem.item as? MatrixTimelineItem.Event)?.event?.inReplyTo()?.eventId
+        }.orEmpty()
     }
 
     private val hidden = HiddenEvents(roomId)
@@ -1106,7 +1109,7 @@ class ConversationViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val draftKey = when (timelineParams) {
+    internal val draftKey = when (timelineParams) {
         // Accepted corner case: focused timelines can sometimes also end up threaded.
         // As long as sending still uses the timeline that's rendered here, not worth the effort of making
         // draftKey flowable; better to keep stable for the lifetime of the view model.
@@ -1118,6 +1121,10 @@ class ConversationViewModel(
     }
 
     val modeSupportsComposer = draftKey != null
+    internal val scheduleRequested = MutableStateFlow(false)
+    internal val schedules by lazy { ScheduledMessages(this) }
+    internal suspend fun scheduleFormatSetting() = scPreferencesStore.getSetting(ScPrefs.PREFERRED_MESSAGE_FORMAT).toComposerFormatOrDefault()
+    internal fun scheduledArrivals() = rawTimelineItems.value.orEmpty().filterIsInstance<MatrixTimelineItem.Event>().map { it.event }
 
     private val preferredComposerFormat = scPreferencesStore
         .settingFlow(ScPrefs.PREFERRED_MESSAGE_FORMAT).map(String::toComposerFormatOrDefault)
@@ -2154,6 +2161,12 @@ class ConversationViewModel(
                 }
 
                 Action.Conversation.ComposerSend -> sendMessage(context)
+                Action.Conversation.ScheduleMessage -> {
+                    if (draftKey == null) return@run ActionResult.Inapplicable
+                    forceShowComposer.value = true
+                    scheduleRequested.value = true
+                    ActionResult.Success()
+                }
 
                 Action.Conversation.ComposerInsertAtCursor -> {
                     draftKey ?: return@run ActionResult.Inapplicable
@@ -2246,7 +2259,10 @@ class ConversationViewModel(
                     activeTimeline.value?.latestUserReceiptEventId(sessionId.value)?.let(::EventId)
                 }
 
-                Action.Conversation.JumpToFullyRead -> jumpToMessage(
+                Action.Conversation.JumpToFullyRead -> jumpUnread?.let {
+                    it()
+                    ActionResult.Success()
+                } ?: jumpToMessage(
                     action.name,
                     StringResourceHolder(Res.string.command_event_name_fully_read_marker),
                 ) {
@@ -2434,6 +2450,7 @@ class ConversationViewModel(
 
     private fun ActionContext.updateDraftAndFocus(transform: (DraftAuxState) -> DraftAuxState): ActionResult {
         draftKey ?: return ActionResult.Inapplicable
+        if (selectNetwork?.invoke() == false) return ActionResult.Inapplicable
         forceShowComposer.value = true
         val updated = DraftRepo.update(draftKey, transform = transform)
         val focusResult = focusByRoleUnlessAlreadyFocused(FocusRole.MESSAGE_COMPOSER)
@@ -2446,6 +2463,7 @@ class ConversationViewModel(
 
     private fun ActionContext.replaceDraftAndFocus(state: DraftStateWrapper): ActionResult {
         draftKey ?: return ActionResult.Inapplicable
+        if (selectNetwork?.invoke() == false) return ActionResult.Inapplicable
         forceShowComposer.value = true
         val updated = DraftRepo.replace(draftKey, state)
         val focusResult = focusByRoleUnlessAlreadyFocused(FocusRole.MESSAGE_COMPOSER)
@@ -2587,10 +2605,16 @@ class ConversationViewModel(
         } ?: ActionResult.Failure("Could not find ${eventName?.renderSuspend() ?: "jump target"}")
     }
 
+    internal val recordingVoice = MutableStateFlow(false)
+    internal var selectNetwork: (() -> Boolean)? = null
+    internal var openFocused: ((EventId) -> Unit)? = null
+    internal var jumpUnread: (() -> Unit)? = null
+
     private val selection = MutableStateFlow<Map<EventId, EventTimelineItem>>(emptyMap())
     val selectedMessages = selection.asStateFlow()
 
     fun toggleSelection(event: EventTimelineItem) {
+        if (selectNetwork?.invoke() == false) return
         val id = event.eventId ?: return
         if (event.content is MessageContent) {
             selection.update { it.toggleMessage(id, event) }
@@ -2602,6 +2626,7 @@ class ConversationViewModel(
     private var selectionAnchor: EventId? = null
 
     fun selectRange(event: EventTimelineItem) {
+        if (selectNetwork?.invoke() == false) return
         val id = event.eventId ?: return
         val messages = activeTimelineState.value?.items.orEmpty()
             .mapNotNull { (it as? MatrixTimelineItem.Event)?.event }
@@ -2753,6 +2778,12 @@ class ConversationViewModel(
         eventId: EventId,
         controller: ScTimelineController? = timelineController.value,
     ): Result<EventFocusResult> {
+        openFocused?.let { navigate ->
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                if (openFocused === navigate) navigate(eventId)
+            }
+            return Result.success(EventFocusResult.FocusedOnLive)
+        }
         openingJob?.cancel()
         opening.value = false
         controller ?: run {

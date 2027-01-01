@@ -8,7 +8,7 @@ import chat.schildi.revenge.GlobalActionsScope
 import chat.schildi.revenge.UiState
 import chat.schildi.revenge.actions.ActionResult
 import chat.schildi.revenge.compose.components.ContextMenuCallbackEntry
-import chat.schildi.revenge.actionReason
+import chat.schildi.revenge.model.applyToChats
 import chat.schildi.revenge.compose.components.feedback
 import chat.schildi.revenge.model.ScopedRoomId
 import chat.schildi.revenge.model.snooze
@@ -21,19 +21,16 @@ import java.time.format.ResolverStyle
 import java.time.temporal.TemporalAdjusters
 
 @Composable
-fun snoozeEntry(id: ScopedRoomId, active: Boolean): ContextMenuCallbackEntry {
-    var open by remember(id) { mutableStateOf(false) }
+fun snoozeEntry(ids: List<ScopedRoomId>, active: Boolean): ContextMenuCallbackEntry {
+    var open by remember(ids) { mutableStateOf(false) }
     fun save(time: ZonedDateTime?) {
         open = false
         GlobalActionsScope.launch {
-            val client = UiState.currentClientFor(id.sessionId)
-            val result = client?.snooze(id.roomId, time?.toInstant()?.toEpochMilli())
-                ?: Result.failure(IllegalStateException("Client unavailable"))
-            result.onFailure { error ->
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                co.touchlab.kermit.Logger.withTag("Snooze").e("Snooze failed", error)
-                feedback.emit(false to error.actionReason())
+            val failure = ids.applyToChats { id ->
+                val client = UiState.currentClientFor(id.sessionId) ?: error("Client unavailable")
+                client.snooze(id.roomId, time?.toInstant()?.toEpochMilli())
             }
+            if (failure != null) feedback.emit(false to failure)
         }
     }
     if (open) SnoozeDialog({ open = false }, ::save)

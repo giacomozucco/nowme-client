@@ -3,6 +3,11 @@ package chat.schildi.revenge.model
 import chat.schildi.matrixsdk.ROOM_ACCOUNT_DATA_PERSONAL_ROOM_NAME
 import chat.schildi.matrixsdk.RoomNamePrivateContent
 import chat.schildi.revenge.GlobalActionsScope
+import chat.schildi.revenge.actionReason
+import org.jetbrains.compose.resources.getString
+import shire.res.generated.resources.merged_failed
+import shire.res.generated.resources.merged_network_matrix
+import chat.schildi.revenge.notification.networkLabel
 import chat.schildi.revenge.actions.ActionContext
 import chat.schildi.revenge.actions.ActionResult
 import chat.schildi.revenge.actions.KeyboardActionProvider
@@ -74,6 +79,26 @@ private val GenericRoomActions = setOf(Action.Room.CopyRoomId)
 private val RoomInviteActions = setOf(Action.Room.Join, Action.Room.Leave, Action.Room.MarkInviteSeen)
 private val RoomNotJoinedActions = setOf(Action.Room.Join)
 
+private val personActions = setOf(
+    Action.Room.MarkFavorite, Action.Room.ToggleIsFavorite,
+    Action.Room.MarkLowPriority, Action.Room.ToggleIsLowPriority,
+    Action.Room.MarkRoomRead, Action.Room.MarkRoomReadPrivate, Action.Room.MarkRoomFullyRead,
+    Action.Room.MarkRoomUnread, Action.Room.ClearUnreadFlag, Action.Room.SetRoomNotifications,
+)
+
+internal suspend fun List<ScopedRoomId>.applyToChats(
+    action: suspend (ScopedRoomId) -> Result<Unit>,
+): String? {
+    val failures = mapNotNull { key ->
+        importanceResult { action(key) }.exceptionOrNull()?.let {
+            if (size == 1) it.actionReason() else "${key.roomId.value}: ${it.actionReason()}"
+        }
+    }
+    if (failures.isEmpty()) return null
+    if (size == 1) return failures.single()
+    return getString(Res.string.merged_failed, failures.size, size, failures.joinToString())
+}
+
 class RoomActionProvider(
     val sessionId: SessionId,
     val roomId: RoomId,
@@ -83,6 +108,7 @@ class RoomActionProvider(
     val isJoined: Boolean = !isInvite,
     val peekClient: suspend () -> MatrixClient?,
     val peekRoom: (suspend () -> BaseRoom?)?,
+    private val person: PersonChats? = null,
 ) : KeyboardActionProvider<Action.Room> {
     private val log = Logger.withTag("RoomActionProvider")
 
@@ -113,6 +139,26 @@ class RoomActionProvider(
             scope = GlobalActionsScope,
             context = Dispatchers.IO,
         ) {
+            if (person != null && action in personActions) {
+                val client = peekClient() ?: return@launchActionAsync ActionResult.Failure("Client not ready")
+                val (operation, parameters) = when (action) {
+                    Action.Room.ToggleIsFavorite -> {
+                        val important = person.isImportant(RevengePrefs.getCachedOrDefaultValue(ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS))
+                        Action.Room.MarkFavorite to listOf((!important).toString())
+                    }
+                    Action.Room.ToggleIsLowPriority -> Action.Room.MarkLowPriority to listOf((!person.archived).toString())
+                    else -> action to args
+                }
+                val failure = person.chats.map { it.key }.applyToChats { key ->
+                    val room = client.getRoom(key.roomId) ?: error("Room unavailable")
+                    room.use {
+                        val result = handleActionWithRoom(context, operation, parameters, room, false)
+                        check(result is ActionResult.Success) { (result as? ActionResult.Failure)?.message ?: result.toString() }
+                        Result.success(Unit)
+                    }
+                }
+                return@launchActionAsync if (failure == null) ActionResult.Success() else ActionResult.Failure(failure)
+            }
             if (peekRoom == null) {
                 val client = peekClient() ?: return@launchActionAsync ActionResult.Failure("Client not ready")
                 val room = client.getJoinedRoom(roomId)
@@ -176,15 +222,15 @@ class RoomActionProvider(
                 room.setUnreadFlag(false).toActionResult()
             }
             Action.Room.MarkRoomRead -> {
-                platformDismissNotification(sessionId, roomId)
+                platformDismissNotification(sessionId, room.roomId)
                 room.markAsRead(ReceiptType.READ).toActionResult()
             }
             Action.Room.MarkRoomReadPrivate -> {
-                platformDismissNotification(sessionId, roomId)
+                platformDismissNotification(sessionId, room.roomId)
                 room.markAsRead(ReceiptType.READ_PRIVATE).toActionResult()
             }
             Action.Room.MarkRoomFullyRead -> {
-                platformDismissNotification(sessionId, roomId)
+                platformDismissNotification(sessionId, room.roomId)
                 room.markAsRead(ReceiptType.FULLY_READ).toActionResult()
             }
             Action.Room.Join -> {
@@ -208,7 +254,7 @@ class RoomActionProvider(
                     prompt = if (isInvite) {
                         StringResourceHolder(Res.string.action_reject_room_invite_prompt)
                     } else {
-                        info.name?.let {
+                        (if (person == null) info.name else "${info.name.orEmpty()} (${info.networkLabel(getString(Res.string.merged_network_matrix))})")?.let {
                             StringResourceHolder(Res.string.action_leave_room_prompt, it.toStringHolder())
                         } ?: Res.string.action_leave_unnamed_room_prompt.toStringHolder()
                     },
@@ -578,6 +624,7 @@ internal data class NormalUndo(
     val unread: Boolean,
     val mark: NormalMark?,
     val written: NormalMark,
+    val archived: Boolean,
 )
 
 internal suspend fun BaseRoom.setImportant(
@@ -609,8 +656,8 @@ private suspend fun BaseRoom.transition(
             ?: return@withLock Result.failure(IllegalStateException("Client not ready"))
         val old = client.normalMark(key).getOrElse { return@withLock Result.failure(it) }
         if (undo != null && (state.version != undo.version || before.isFavorite ||
-                before.isLowPriority || before.isMarkedUnread || old != undo.written)) {
-            return@withLock Result.success(Unit)
+                before.isLowPriority != undo.archived || before.isMarkedUnread || old != undo.written)) {
+            return@withLock Result.failure(IllegalStateException("Room changed since Make normal"))
         }
         val room = RevengeRoomListDataSource.cachedRoom(sessionId, roomId)
         val value = undo?.favorite ?: requested ?: if (favorite) {
@@ -629,7 +676,7 @@ private suspend fun BaseRoom.transition(
             else -> old
         }
         val unread = undo?.unread ?: if (normal) false else before.isMarkedUnread
-        val clearOther = value && (if (favorite) before.isLowPriority else before.isFavorite)
+        val clearOther = undo == null && value && (if (favorite) before.isLowPriority else before.isFavorite)
         suspend fun other(flag: Boolean) = if (favorite) setIsLowPriority(flag) else setIsFavorite(flag)
         client.writeMark(key, old, mark).onFailure { return@withLock Result.failure(it) }
         var changedUnread = false
@@ -648,7 +695,7 @@ private suspend fun BaseRoom.transition(
             success = result.isSuccess
             if (success) {
                 state.version++
-                if (normal) committed(NormalUndo(state.version, before.isFavorite, before.isMarkedUnread, old, checkNotNull(mark)))
+                if (normal) committed(NormalUndo(state.version, before.isFavorite, before.isMarkedUnread, old, checkNotNull(mark), before.isLowPriority))
             }
             result
         } finally {

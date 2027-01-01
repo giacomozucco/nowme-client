@@ -6,12 +6,15 @@ import io.element.android.libraries.matrix.api.core.SessionId
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 // NowMe
 class ForwardingTest {
-    private fun room(id: String, name: String, person: String) = ForwardTarget(
-        ScopedRoomKey(SessionId("@me:example.org"), RoomId("!$id:example.org")),
-        name, "work", null, listOf(person)
+    private val session = SessionId("@me:example.org")
+
+    private fun room(id: String, name: String, person: String, account: String = "work") = ForwardTarget(
+        ScopedRoomKey(session, RoomId("!$id:example.org")),
+        name, account, null, listOf(person)
     )
 
     @Test fun matchesChatAndPersonKeepingInboxOrder() {
@@ -22,6 +25,26 @@ class ForwardingTest {
         assertEquals(listOf(recent, older), rooms.matchingTargets(" zuRICH "))
         assertEquals(listOf(recent), rooms.matchingTargets("JOSE"))
         assertEquals(listOf(older), rooms.matchingTargets("caffe"))
+    }
+
+    @Test fun mergedEntryMatchesPersonAndNetworksAndRespectsChoice() {
+        val signal = ForwardChoice(room("s", "Anna (Signal)", "Anna S.", "Signal · @me:example.org"), "Signal")
+        val whatsapp = ForwardChoice(room("w", "Anna (WhatsApp)", "Anna W.", "WhatsApp · @me:example.org"), "WhatsApp")
+        val anna = ForwardEntry("person:anna", "Anna", null, session, listOf(signal, whatsapp))
+        val bob = ForwardEntry("room:bob", "Bob", null, session, listOf(ForwardChoice(room("b", "Bob", "Bob"), "Telegram")))
+        val entries = listOf(anna, bob)
+
+        assertEquals(entries, entries.matchingEntries(""))
+        assertEquals(listOf(anna), entries.matchingEntries("anna"))
+        assertEquals(listOf(anna), entries.matchingEntries("whatsapp"))
+        assertEquals(listOf(bob), entries.matchingEntries("bob"))
+
+        // Defaults to the first (latest) choice, respects explicit selection, and skips non-writable rooms.
+        assertEquals(signal, anna.activeChoice(null, emptyMap()))
+        assertEquals(whatsapp, anna.activeChoice(whatsapp.target.key, emptyMap()))
+        assertEquals(whatsapp, anna.activeChoice(null, mapOf(signal.target.key to false)))
+        assertEquals(signal, anna.activeChoice(whatsapp.target.key, mapOf(whatsapp.target.key to false)))
+        assertNull(anna.activeChoice(null, mapOf(signal.target.key to false, whatsapp.target.key to false)))
     }
 
     @Test fun retryResumesOnlyFailedRoomsInMessageOrder() = runBlocking {

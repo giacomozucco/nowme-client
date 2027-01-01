@@ -146,6 +146,8 @@ import org.matrix.rustcomponents.sdk.SendQueueRoomErrorListener
 import org.matrix.rustcomponents.sdk.TaskHandle
 import org.matrix.rustcomponents.sdk.TotalUnreadNotificationsListener
 import org.matrix.rustcomponents.sdk.UserProfile
+import org.matrix.rustcomponents.sdk.DelayedEventUpdateAction
+import org.matrix.rustcomponents.sdk.RequestConfigOverride
 import org.matrix.rustcomponents.sdk.use
 import timber.log.Timber
 import java.io.File
@@ -477,6 +479,24 @@ class RustMatrixClient(
 
     // SC additions
     override fun syncNotifications(): Flow<SyncNotification> = syncNotificationService.notifications
+    private val delayedRequest = RequestConfigOverride(retryLimit = 0uL, timeout = 30_000uL)
+
+    override suspend fun scheduleMessage(roomId: RoomId, content: String, delayMs: Long) = withContext(sessionDispatcher) {
+        runCatchingExceptions {
+            require(delayMs > 0)
+            checkNotNull(innerClient.getRoom(roomId.value)).use {
+                it.sendDelayedEvent("m.room.message", content, delayMs.toULong(), delayedRequest)
+            }
+        }.mapFailure { it.mapClientException() }
+    }
+
+    override suspend fun updateScheduledMessage(delayId: String, sendNow: Boolean) = withContext(sessionDispatcher) {
+        runCatchingExceptions<Unit> {
+            val action = if (sendNow) DelayedEventUpdateAction.SEND else DelayedEventUpdateAction.CANCEL
+            innerClient.updateDelayedEvent(delayId, action, delayedRequest)
+        }.mapFailure { it.mapClientException() }
+    }
+
     override suspend fun getRoomAccountData(roomId: RoomId, eventType: String): Result<String?> = withContext(sessionDispatcher) {
         runCatching {
             innerClient.roomAccountData(roomId.value, eventType)

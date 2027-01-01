@@ -109,6 +109,14 @@ private inline fun String.toDestinationOrNull(
                 Destination.Conversation(sessionId, roomId, CreateTimelineParams.Threaded(threadId))
             }
         }
+        DestinationEnum.ReplyThread -> {
+            tryOrNull {
+                val sessionId = args.getOrNull(0)?.let(::SessionId) ?: context!!.ensureSessionId()
+                val roomId = args.getOrNull(1)?.let { resolveRoomId(sessionId, it) } ?: context!!.ensureRoomId()
+                val eventId = args.getOrNull(2)?.let(::EventId) ?: context!!.ensureEventId()
+                Destination.ReplyThread(sessionId, roomId, eventId)
+            }
+        }
         DestinationEnum.ConversationPins -> {
             tryOrNull {
                 val sessionId = args.getOrNull(0)?.let(::SessionId) ?: context!!.ensureSessionId()

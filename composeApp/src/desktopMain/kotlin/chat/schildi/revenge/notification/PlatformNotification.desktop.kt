@@ -1,5 +1,6 @@
 package chat.schildi.revenge.notification
 
+import chat.schildi.revenge.UiState
 import chat.schildi.revenge.actions.AppMessage
 import chat.schildi.revenge.model.ScopedRawRoomId
 import chat.schildi.revenge.plaintext.NotificationEventTextFormat
@@ -8,6 +9,9 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.notification.NotificationData
+import org.jetbrains.compose.resources.getString
+import shire.res.generated.resources.Res
+import shire.res.generated.resources.merged_network_matrix
 
 actual suspend fun platformNotify(
     id: NotificationId,
@@ -25,13 +29,20 @@ actual suspend fun platformNotifyMessage(
     id: NotificationId.Event,
     data: NotificationData,
 ) {
+    val merged = resolveMergedNotification(
+        sessionId = id.sessionId,
+        roomId = id.roomId,
+        fallbackTitle = data.roomDisplayName ?: data.getDisambiguatedDisplayName(data.senderId),
+        fallbackAvatarUrl = data.roomAvatarUrl ?: data.senderAvatarUrl,
+        matrixNetworkLabel = getString(Res.string.merged_network_matrix),
+        clientProvider = { UiState.currentClientFor(it) },
+    )
     val formatted = NotificationEventTextFormat.notificationToText(data)
     platformNotify(
         id = id,
-        title = data.roomDisplayName ?: data.getDisambiguatedDisplayName(data.senderId),
+        title = merged.title ?: data.getDisambiguatedDisplayName(data.senderId),
         message = formatted,
-        largeImage = data.roomAvatarUrl?.let { MediaSource(it) }
-            ?: data.senderAvatarUrl?.let { MediaSource(it) },
+        largeImage = merged.avatarUrl?.let(::MediaSource),
     )
 }
 

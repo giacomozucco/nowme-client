@@ -1,0 +1,22 @@
+<resources>
+    <string name="schedule_message">Schedule message</string>
+    <string name="schedule_count">%1$d scheduled</string>
+    <string name="schedule_elsewhere">Scheduled on another device</string>
+    <string name="schedule_edit">Edit</string>
+    <string name="schedule_now">Send now</string>
+    <string name="schedule_close">Close</string>
+    <string name="schedule_invalid">Enter a text message in the main chat. Attachments, voice messages, stickers and edits cannot be scheduled yet.</string>
+    <string name="schedule_empty">Empty the composer before editing a scheduled message.</string>
+    <string name="schedule_rejected">The server refused scheduling. It may not support delayed messages or the delay may be too long. Your draft is unchanged.</string>
+    <string name="schedule_unknown">Outcome unknown. The message may still be sent. Check the chat before trying again.</string>
+    <string name="schedule_missing">The server no longer has this scheduled message. It may already have been sent or cancelled.</string>
+    <string name="schedule_cancelled">Scheduled message cancelled.</string>
+    <string name="schedule_sent">The server accepted Send now.</string>
+    <string name="schedule_storage">Message scheduled, but saving or syncing its details failed. Do not send it again.</string>
+    <string name="schedule_sync_failed">Could not sync the scheduled list. It may be out of date.</string>
+    <string name="schedule_due">Waiting for delivery confirmation</string>
+    <string name="schedule_busy">The composer is busy. This request did not go through.</string>
+    <string name="schedule_rollback">Could not save the scheduled message. The server cancelled it. Your draft is unchanged.</string>
+    <string name="schedule_rollback_unknown">Could not save the scheduled message or confirm cancellation. Your draft is unchanged. The message may still be sent.</string>
+    <string name="schedule_edit_failed">Could not save the draft. No cancellation was requested.</string>
+</resources>

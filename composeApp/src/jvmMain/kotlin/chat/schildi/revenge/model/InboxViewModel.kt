@@ -182,9 +182,34 @@ internal fun ScopedRoomSummary.isImportant(clientCounts: Boolean): Boolean {
         (mentioned || unread || info.isMarkedUnread)
 }
 
+internal val PersonChats.archived get() = chats.all { it.summary.info.isLowPriority }
+
+internal fun PersonChats.snoozedUntil(state: Snoozes): Long? =
+    if (chats.all(state::active)) chats.minOf { state.deadlines.getValue(it.key) } else null
+
+internal fun PersonChats.isImportant(clientCounts: Boolean) = chats.any { it.isImportant(clientCounts) }
+
+/** Chats of a bridge usually have its bot as a third member, and small ones are not always flagged as direct. */
+internal val ScopedRoomSummary.mergeable get() = summary.info.currentUserMembership == CurrentUserMembership.JOINED &&
+    !summary.info.isSpace && (summary.isDm || summary.info.isDirect || summary.info.activeMembersCount <= 3)
+
+internal fun PersonChats.searchRank(query: String): Int = chats.minOf { chat ->
+    val info = chat.summary.info
+    listOfNotNull(info.name, info.privateRoomName).minOfOrNull {
+        it.lowercase().indexOf(query).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE
+    } ?: Int.MAX_VALUE
+}
+
+internal fun PersonChats.chatToOpen(matching: Set<ScopedRoomId>?) =
+    if (matching == null) latest else chats.firstOrNull { it.key in matching }
+
+internal fun PersonChats.newestDraft(drafts: Map<ScopedRoomId, PersistedDraft>) =
+    chats.filter { it.draftPreview != null }.maxByOrNull { drafts[it.key]?.updatedAt ?: 0L }?.draftPreview
+
 data class RoomListState(
     val importantCount: Int = 0,
-    val rooms: ImmutableList<ScopedRoomSummary>,
+    val rooms: ImmutableList<PersonChats>,
+    val matching: Set<ScopedRoomId>? = null,
     val searchTerm: String?,
 )
 
@@ -323,46 +348,45 @@ class InboxViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, Snoozes(emptyMap(), 0))
 
     val filteredRooms = combine(
-        combine(allRooms, snoozes) { rooms, state -> rooms to state },
+        combine(allRooms, snoozes, MergedChats.state) { rooms, state, people -> Triple(rooms, state, people) },
         combine(searchTerm, inboxView, scPreferencesStore.combinedSettingFlow {
             ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS.safeLookup(it)
         }) { term, view, clientCounts -> Triple(term, view, clientCounts) },
         selectedSpace,
         UiState.sessionIdOrder,
         seenInvitesStore.seenInvites(),
-    ) { (rooms, state), filters, selectedSpace, sessionIdOrder, seenRoomInvites ->
+    ) { (rooms, state, people), filters, selectedSpace, sessionIdOrder, seenRoomInvites ->
         val (searchTerm, view, clientCounts) = filters
-        val networkRooms = if (searchTerm.isNullOrBlank()) {
-            selectedSpace?.applyFilter(rooms, seenRoomInvites) ?: rooms
-        } else rooms
-        val important = networkRooms.filter { !state.active(it) && it.isImportant(clientCounts) }
-        val visible = when (view) {
-            InboxView.Important -> important
-            InboxView.Normal -> networkRooms.filterNot { it.summary.info.isLowPriority }
-            InboxView.Archived -> networkRooms.filter { it.summary.info.isLowPriority }
+        val matching = if (searchTerm.isNullOrBlank()) {
+            selectedSpace?.applyFilter(rooms, seenRoomInvites)?.mapTo(hashSetOf()) { it.key }
+        } else null
+        val rows = rooms.groupByPerson(people).filter { person ->
+            person.chatToOpen(matching) != null
         }
+        val important = rows.filter { it.snoozedUntil(state) == null && it.isImportant(clientCounts) }
         if (searchTerm.isNullOrBlank()) {
+            val visible = when (view) {
+                InboxView.Important -> important
+                InboxView.Normal -> rows.filterNot { it.archived }
+                InboxView.Archived -> rows.filter { it.archived }
+            }
             RoomListState(
                 importantCount = important.size,
                 rooms = visible.toPersistentList(),
+                matching = matching,
                 searchTerm = null,
             )
         } else {
             val lowercaseSearch = searchTerm.lowercase()
-            val searchedRooms = rooms.filter { it.summary.info.isLowPriority == (view == InboxView.Archived) }.filter {
-                it.summary.info.name?.lowercase()?.contains(lowercaseSearch) == true ||
-                        it.summary.info.privateRoomName?.lowercase()?.contains(lowercaseSearch) == true
-            }.sortedWith(compareBy(
-                {
-                    minOf(
-                        it.summary.info.name?.lowercase()?.indexOf(lowercaseSearch)?.takeIf { it >= 0 } ?: Integer.MAX_VALUE,
-                        it.summary.info.privateRoomName?.lowercase()?.indexOf(lowercaseSearch)?.takeIf { it >= 0 } ?: Integer.MAX_VALUE,
-                    )
-                },
-                { it.activityTime == null },
-                { it.activityTime?.let { -it } },
-                { sessionIdOrder[it.sessionId.value] ?: Int.MAX_VALUE },
-            ))
+            val searchedRooms = rows.filter { it.archived == (view == InboxView.Archived) }
+                .mapNotNull { person ->
+                    person.searchRank(lowercaseSearch).takeIf { it != Int.MAX_VALUE }?.let { person to it }
+                }.sortedWith(compareBy(
+                    { it.second },
+                    { it.first.latest.activityTime == null },
+                    { it.first.latest.activityTime?.let { time -> -time } },
+                    { sessionIdOrder[it.first.latest.sessionId.value] ?: Int.MAX_VALUE },
+                )).map { it.first }
             RoomListState(
                 importantCount = important.size,
                 rooms = searchedRooms.toPersistentList(),
@@ -567,7 +591,7 @@ class InboxViewModel(
         val state = filteredRooms.value ?: return
         if (!state.searchTerm.isNullOrBlank() || warming.get()) return
         val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-        val candidates = state.rooms.take(WARM_COUNT).filter {
+        val candidates = state.rooms.take(WARM_COUNT).map { it.latest }.filter {
             it.summary.info.currentUserMembership == CurrentUserMembership.JOINED &&
                 (it.activityTime ?: 0L) >= cutoff
         }
@@ -946,12 +970,14 @@ class InboxViewModel(
     fun getKeyboardActionProviderForRoom(
         sessionId: SessionId,
         roomId: RoomId,
-        isInvite: Boolean
+        isInvite: Boolean,
+        person: PersonChats? = null,
     ): KeyboardActionProvider<Action.Room> {
         return RoomActionProvider(
             sessionId = sessionId,
             roomId = roomId,
             isInvite = isInvite,
+            person = person?.takeIf { it.isMerged },
             peekClient = { UiState.currentClientFor(sessionId) },
             peekRoom = null,
         )

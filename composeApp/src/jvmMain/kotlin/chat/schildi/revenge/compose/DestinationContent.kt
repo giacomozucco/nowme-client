@@ -22,6 +22,7 @@ import chat.schildi.revenge.compose.destination.SplashScreen
 import chat.schildi.revenge.compose.destination.conversation.ConversationScreen
 import chat.schildi.revenge.compose.destination.conversation.CreateRoomScreen
 import chat.schildi.revenge.compose.destination.devtools.RoomDevToolsScreen
+import chat.schildi.revenge.compose.destination.conversation.ReplyThreadScreen
 import chat.schildi.revenge.compose.destination.conversation.RoomDetailsScreen
 import chat.schildi.revenge.compose.destination.conversation.RoomThreadsScreen
 import chat.schildi.revenge.compose.destination.conversation.UserDetailsScreen
@@ -61,6 +62,7 @@ fun DestinationContent(
                 is Destination.RoomDetails -> RoomDetailsScreen(destination, baseModifier, contentModifier)
                 is Destination.RoomMembers -> RoomMembersScreen(destination, baseModifier, contentModifier)
                 is Destination.RoomThreads -> RoomThreadsScreen(destination, baseModifier, contentModifier)
+                is Destination.ReplyThread -> ReplyThreadScreen(destination, baseModifier, contentModifier)
                 is Destination.MessageReactions -> MessageReactionsScreen(destination, baseModifier, contentModifier)
                 is Destination.MessageReadReceipts -> MessageReadReceiptsScreen(destination, baseModifier, contentModifier)
                 is Destination.UserDetails -> UserDetailsScreen(destination, baseModifier, contentModifier)
@@ -127,6 +129,7 @@ private fun DestinationEnum.measureInfo(): DestinationMeasure = when (this) {
         ScPrefs.MAX_WIDTH_CONVERSATION,
         ScPrefs.LAYOUT_WEIGHT_ROOM_DETAILS,
     )
+    DestinationEnum.ReplyThread,
     DestinationEnum.ConversationThread -> DestinationMeasure.from(
         ScPrefs.MAX_WIDTH_CONVERSATION,
         if (ScPrefs.ALLOW_THREADS_IN_DETAILS_PANE.value()) ScPrefs.LAYOUT_WEIGHT_ROOM_DETAILS else ScPrefs.LAYOUT_WEIGHT_CONVERSATION

@@ -1,0 +1,12 @@
+<resources>
+    <string name="merged_with">Merge with...</string>
+    <string name="merged_separate">Separate...</string>
+    <string name="merged_confirm">Merge</string>
+    <string name="merged_remove">Separate</string>
+    <string name="merged_question">Merge %1$s with %2$s?</string>
+    <string name="merged_split_question">Separate %1$s from this contact?</string>
+    <string name="merged_leave">Leave %1$s</string>
+    <string name="merged_failed">Failed in %1$d of %2$d chats. %3$s</string>
+    <string name="merged_changed">These chats changed or are unavailable. Reopen the menu and try again.</string>
+    <string name="merged_no_matches">No matching direct chats</string>
+</resources>

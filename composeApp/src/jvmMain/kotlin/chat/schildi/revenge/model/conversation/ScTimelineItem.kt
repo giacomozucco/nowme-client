@@ -4,6 +4,7 @@ import chat.schildi.revenge.MessageFormatDefaults
 import com.beeper.android.messageformat.MatrixBodyParseResult
 import com.beeper.android.messageformat.MatrixBodyPreFormatStyle
 import com.beeper.android.messageformat.MatrixHtmlParser
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.event.CanMentionRoom
 import io.element.android.libraries.matrix.api.timeline.item.event.EventContent
@@ -20,6 +21,9 @@ data class MessageMetadata(
 data class ScTimelineItem(
     val item: MatrixTimelineItem,
     val messageMetadata: MessageMetadata? = null,
+    val sourceRoom: RoomId? = null,
+    val sourceIndex: Int = -1,
+    val olderInRoom: MatrixTimelineItem.Event? = null,
 )
 
 /**

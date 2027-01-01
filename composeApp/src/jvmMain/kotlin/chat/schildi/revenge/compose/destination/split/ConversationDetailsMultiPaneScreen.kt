@@ -68,6 +68,7 @@ private fun DestinationStateHolder.wrapped(
                 DestinationEnum.MessageReadReceipts,
                 DestinationEnum.UserDetails,
                 DestinationEnum.ConversationThread.takeIf { allowThreadsInDetails },
+                DestinationEnum.ReplyThread.takeIf { allowThreadsInDetails },
                 DestinationEnum.ConversationPins,
             ),
             allowedDetailsCategories = listOfNotNull(

@@ -34,8 +34,12 @@ import chat.schildi.revenge.RevengeApplication
 import chat.schildi.revenge.actions.AppMessage
 import chat.schildi.revenge.actions.fileProviderAuthority
 import chat.schildi.revenge.compose.R
+import chat.schildi.revenge.glue.AndroidSyncOrchestrationAppStateProvider
 import chat.schildi.revenge.media.MediaDownloadRepo
+import chat.schildi.revenge.model.MergedChats
+import chat.schildi.revenge.model.RevengeRoomListDataSource
 import chat.schildi.revenge.model.ScopedRawRoomId
+import chat.schildi.revenge.model.ScopedRoomId
 import chat.schildi.revenge.plaintext.AttachmentFormatMode
 import chat.schildi.revenge.plaintext.NotificationEventTextFormat
 import chat.schildi.revenge.preferences.RevengePrefs
@@ -62,8 +66,12 @@ import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageT
 import io.element.android.libraries.matrix.ui.media.animated.allowAnimatedImageDecoding
 import io.element.android.libraries.matrixmedia.api.MediaRequestData
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -77,6 +85,7 @@ import shire.res.generated.resources.action_mark_as_read_short_variant_fully_rea
 import shire.res.generated.resources.action_mark_as_read_short_variant_private
 import shire.res.generated.resources.action_mark_as_read_short_variant_public
 import shire.res.generated.resources.action_none
+import shire.res.generated.resources.merged_network_matrix
 import shire.res.generated.resources.notification_channel_app_notices
 import shire.res.generated.resources.notification_channel_group_chat_messages
 import shire.res.generated.resources.notification_channel_group_noisy_messages
@@ -189,7 +198,16 @@ object AndroidNotifier {
         }.getOrNull()
 
         val showAvatar = data.content !is NotificationContent.Invite || !RevengePrefs.getSetting(ScPrefs.HIDE_INVITE_AVATARS)
-        val roomAvatar = data.roomAvatarUrl?.takeIf { showAvatar }?.let { loadMediaBitmap(id.sessionId, MediaSource(it)) }
+        val merged = resolveMergedNotification(
+            sessionId = id.sessionId,
+            roomId = id.roomId,
+            fallbackTitle = data.roomDisplayName,
+            fallbackAvatarUrl = data.roomAvatarUrl,
+            matrixNetworkLabel = getString(Res.string.merged_network_matrix),
+            clientProvider = { RevengeAppGraph.sessionCache.getOrRestore(it).getOrNull() },
+        )
+        val roomTitle = merged.title
+        val roomAvatar = merged.avatarUrl?.takeIf { showAvatar }?.let { loadMediaBitmap(id.sessionId, MediaSource(it)) }
         val senderAvatar = data.senderAvatarUrl?.takeIf { showAvatar }?.let { loadMediaBitmap(id.sessionId, MediaSource(it)) }
 
         // TODO look up
@@ -211,7 +229,7 @@ object AndroidNotifier {
         // Before adding the new messages, to match the event IDs tracked so far
         val previousMessageCount = messagingStyle.messages.size
         messagingStyle
-            .setConversationTitle(data.roomDisplayName)
+            .setConversationTitle(roomTitle)
             .setGroupConversation(!data.isDirect)
 
         val plainMessageText = if (hideText) getString(Res.string.notification_hidden_message) else NotificationEventTextFormat.notificationToText(
@@ -331,7 +349,7 @@ object AndroidNotifier {
         val shortcut = createConversationShortcut(
             sessionId = id.sessionId,
             roomId = id.roomId,
-            label = data.roomDisplayName ?: senderName.takeIf { data.isDirect },
+            label = roomTitle ?: senderName.takeIf { data.isDirect },
             icon = roomAvatar ?: senderAvatar?.takeIf { data.isDirect },
             person = sender.takeIf { data.isDirect },
             context = context,
@@ -365,7 +383,7 @@ object AndroidNotifier {
             .clearActions()
             .clearInvisibleActions()
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(data.roomDisplayName)
+            .setContentTitle(roomTitle)
             .setContentText(plainMessageText)
             .setTicker(plainMessageText)
             .setStyle(messagingStyle)
@@ -893,6 +911,52 @@ object AndroidNotifier {
             // Create/update channels for current sessions
             createSessionNotificationChannels(context, sessionIds)
         }.launchIn(scope)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun launchReadNotificationDismissalLoop(
+        scope: CoroutineScope,
+        context: Context = RevengeApplication.instance,
+    ) {
+        val notificationManager = NotificationManagerCompat.from(context)
+        // Only observe the room list while the app is open so cold push processes stay off UiState.
+        AndroidSyncOrchestrationAppStateProvider.isInForeground
+            .flatMapLatest { foreground ->
+                if (foreground) combine(RevengeRoomListDataSource.allRooms, MergedChats.state, ::Pair)
+                else emptyFlow()
+            }
+            .onEach { (rooms, people) ->
+                if (people.values.all { it.isEmpty() }) return@onEach
+                val active = runCatching { notificationManager.activeNotifications }
+                    .onFailure { log.w("Failed to inspect active notifications", it) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: return@onEach
+                val byKey = rooms.associateBy { it.key }
+                active.forEach { statusBar ->
+                    val extras = statusBar.notification.extras
+                    val session = extras.getString(EXTRA_SESSION_ID) ?: return@forEach
+                    val room = extras.getString(EXTRA_ROOM_ID) ?: return@forEach
+                    val sessionId = SessionId(session)
+                    val roomId = RoomId(room)
+                    if (people[sessionId]?.any { room in it.rooms } != true) return@forEach
+                    val summary = byKey[ScopedRoomId(sessionId, roomId)] ?: return@forEach
+                    val info = summary.summary.info
+                    if (shouldDismissNotificationForRoom(
+                            notificationTimestamp = statusBar.notification.`when`,
+                            latestEventTimestamp = summary.summary.latestEventTimestamp,
+                            unreadCount = info.unreadCount,
+                            numUnreadMessages = info.numUnreadMessages,
+                            notificationCount = info.notificationCount,
+                            isMarkedUnread = info.isMarkedUnread,
+                        )
+                    ) {
+                        runCatching { notificationManager.cancel(statusBar.id) }
+                            .onFailure { log.w("Failed to cancel read merged notification for $session/$room", it) }
+                    }
+                }
+            }
+            .launchIn(scope)
     }
 
     private fun Context.canPostNotifications(): Boolean =

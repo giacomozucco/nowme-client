@@ -25,11 +25,15 @@ import androidx.lifecycle.lifecycleScope
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.revenge.compose.R
 import chat.schildi.revenge.glue.AndroidSyncOrchestrationAppStateProvider
+import chat.schildi.revenge.model.MergedChats
+import chat.schildi.revenge.model.PersonChats
 import chat.schildi.revenge.model.RevengeRoomListDataSource
 import chat.schildi.revenge.model.ScopedRoomSummary
+import chat.schildi.revenge.model.groupByPerson
 import chat.schildi.revenge.notification.AndroidNotifier
 import chat.schildi.revenge.preferences.RevengePrefs
 import co.touchlab.kermit.Logger
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.roomlist.LatestEventValue
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import io.element.android.libraries.matrix.api.timeline.item.event.ProfileDetails
@@ -70,6 +74,7 @@ class CarInboxService : CarAppService() {
 private class CarInboxScreen(context: CarContext) : Screen(context) {
     private class Chat(
         val room: ScopedRoomSummary,
+        val allRoomIds: List<RoomId>,
         val name: String,
         val sender: String,
         val text: String,
@@ -78,7 +83,7 @@ private class CarInboxScreen(context: CarContext) : Screen(context) {
         val group: Boolean,
     ) {
         // Everything visible, so that unrelated room updates do not redraw the screen.
-        val shown = listOf(room.sessionId.value, room.summary.roomId.value, name, sender, text, time, unread)
+        val shown = listOf(room.sessionId.value, room.summary.roomId.value, allRoomIds.map { it.value }, name, sender, text, time, unread)
     }
 
     private val log = Logger.withTag("CarInbox")
@@ -91,14 +96,19 @@ private class CarInboxScreen(context: CarContext) : Screen(context) {
                 .distinctUntilChanged()
             combine(
                 RevengeRoomListDataSource.allRooms.conflate(),
+                MergedChats.state,
                 hiddenAccounts,
                 RevengePrefs.settingFlow(ScPrefs.HIDE_NOTIFICATION_TEXT),
-            ) { rooms, hidden, hideText -> Triple(rooms, hidden, hideText) }.collectLatest { (rooms, hidden, hideText) ->
-                if (hidden == null || (chats == null && rooms.isEmpty())) return@collectLatest
+            ) { rooms, people, hidden, hideText ->
+                if (hidden == null || (chats == null && rooms.isEmpty())) null
+                else Triple(rooms to people, hidden, hideText)
+            }.collectLatest { state ->
+                val (roomsAndPeople, hidden, hideText) = state ?: return@collectLatest
+                val (rooms, people) = roomsAndPeople
                 val updated = withContext(Dispatchers.Default) {
-                    rooms.asSequence().filter {
+                    rooms.filter {
                         it.sessionId.value !in hidden && !it.summary.info.isSpace && !it.summary.info.isLowPriority
-                    }.take(MAX_CHATS).toList().map { chat(it, hideText) }
+                    }.groupByPerson(people).take(MAX_CHATS).map { chat(it, hideText) }
                 }
                 if (updated.map { it.shown } != chats?.map { it.shown }) {
                     chats = updated
@@ -108,24 +118,32 @@ private class CarInboxScreen(context: CarContext) : Screen(context) {
         }
     }
 
-    private suspend fun chat(room: ScopedRoomSummary, hideText: Boolean): Chat {
-        val info = room.summary.info
-        val name = (info.privateRoomName ?: info.name ?: room.summary.roomId.value).take(120).ifBlank { "?" }
-        val latest = room.summary.latestEvent
-        val profile = when (latest) {
-            is LatestEventValue.Remote -> latest.senderProfile
-            is LatestEventValue.Local -> latest.senderProfile
+    private suspend fun chat(person: PersonChats, hideText: Boolean): Chat {
+        val primary = person.primary
+        val latest = person.latest
+        val primaryInfo = primary.summary.info
+        val latestInfo = latest.summary.info
+        val name = (primaryInfo.privateRoomName ?: primaryInfo.name ?: primary.summary.roomId.value).take(120).ifBlank { "?" }
+        val latestEvent = latest.summary.latestEvent
+        val profile = when (latestEvent) {
+            is LatestEventValue.Remote -> latestEvent.senderProfile
+            is LatestEventValue.Local -> latestEvent.senderProfile
             else -> null
         }
-        val direct = info.isDm || (info.isDirect && info.activeMembersCount <= 2)
+        val direct = person.isMerged || latestInfo.isDm || (latestInfo.isDirect && latestInfo.activeMembersCount <= 2)
+        val unread = person.chats.any { chat ->
+            val info = chat.summary.info
+            info.isMarkedUnread || maxOf(info.unreadCount, info.numUnreadMessages, info.notificationCount) > 0
+        }
         return Chat(
-            room = room,
+            room = latest,
+            allRoomIds = person.chats.map { it.summary.roomId },
             name = name,
             sender = (profile as? ProfileDetails.Ready)?.displayName?.takeIf { it.isNotBlank() } ?: name,
             text = if (hideText) getString(Res.string.notification_hidden_message)
-            else InboxWidget.messageText(carContext, latest).take(500).ifBlank { "…" },
-            time = room.activityTime ?: 0L,
-            unread = info.isMarkedUnread || maxOf(info.unreadCount, info.numUnreadMessages, info.notificationCount) > 0,
+            else InboxWidget.messageText(carContext, latestEvent).take(500).ifBlank { "…" },
+            time = latest.activityTime ?: 0L,
+            unread = unread,
             group = !direct,
         )
     }
@@ -162,8 +180,17 @@ private class CarInboxScreen(context: CarContext) : Screen(context) {
             .setConversationCallback(object : ConversationCallback {
                 override fun onMarkAsRead() = run("mark as read") {
                     val client = RevengeAppGraph.sessionCache.getOrRestore(session).getOrThrow()
-                    checkNotNull(client.getRoom(roomId)).use { it.markAsRead(ReceiptType.READ_PRIVATE).getOrThrow() }
-                    AndroidNotifier.dismiss(session.value, roomId.value)
+                    var firstError: Throwable? = null
+                    chat.allRoomIds.forEach { id ->
+                        runCatching {
+                            checkNotNull(client.getRoom(id)).use { it.markAsRead(ReceiptType.READ_PRIVATE).getOrThrow() }
+                            AndroidNotifier.dismiss(session.value, id.value)
+                        }.onFailure {
+                            if (it is kotlinx.coroutines.CancellationException) throw it
+                            if (firstError == null) firstError = it
+                        }
+                    }
+                    firstError?.let { throw it }
                 }
 
                 override fun onTextReply(replyText: String) {

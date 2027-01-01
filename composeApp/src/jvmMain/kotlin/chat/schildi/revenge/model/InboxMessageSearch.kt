@@ -38,6 +38,7 @@ data class FoundMessage(
     val isOwn: Boolean,
     val snippet: SearchSnippet,
     val timestamp: Long,
+    val primaryRoom: ScopedRoomSummary? = null,
 )
 
 /** Text around the first match, with the ranges to highlight. */
@@ -100,7 +101,7 @@ private fun searchOnce(
         combine(cursor.results, cursor.paginationState) { found, pagination -> Triple(client, found, pagination) }
     }) { it.toList() }
     val stored = mutableMapOf<Pair<SessionId, RoomId>, Set<String>>()
-    combine(results, rooms, progress, knownHiddenEvents) { found, summaries, (page, stopped), known ->
+    combine(results, rooms, progress, knownHiddenEvents, MergedChats.state) { found, summaries, (page, stopped), known, people ->
         val byId = summaries.associateBy { it.sessionId to it.summary.roomId }
         val messages = found.flatMap { (client, list, _) ->
             list.mapNotNull { result ->
@@ -110,7 +111,8 @@ private fun searchOnce(
                 val hidden = known[key] ?: stored[key]
                     ?: hiddenEventIds(client, result.roomId)?.also { stored[key] = it }
                     ?: return@mapNotNull null
-                if (result.eventId.value in hidden) null else result.toFoundMessage(client.sessionId, room, words)
+                if (result.eventId.value in hidden) null
+                else result.toFoundMessage(client.sessionId, room, resolvePrimaryRoom(room, byId, people), words)
             }
         }.distinctBy { it.room.sessionId to it.eventId }.sortedByDescending { it.timestamp }
         val active = found.filter { it.first.sessionId !in stopped }
@@ -125,7 +127,21 @@ private fun searchOnce(
     }.conflate().collect { send(it) }
 }
 
-private fun MessageSearchResult.toFoundMessage(session: SessionId, room: ScopedRoomSummary, words: List<String>): FoundMessage? {
+internal fun resolvePrimaryRoom(
+    room: ScopedRoomSummary,
+    byId: Map<Pair<SessionId, RoomId>, ScopedRoomSummary>,
+    people: Map<SessionId, List<MergedPerson>>,
+): ScopedRoomSummary? {
+    val person = people[room.sessionId]?.firstOrNull { room.summary.roomId.value in it.rooms } ?: return null
+    return person.roomIds.firstNotNullOfOrNull { byId[room.sessionId to it] }
+}
+
+private fun MessageSearchResult.toFoundMessage(
+    session: SessionId,
+    room: ScopedRoomSummary,
+    primaryRoom: ScopedRoomSummary?,
+    words: List<String>,
+): FoundMessage? {
     val body = when (val event = content) {
         is MessageContent -> event.body
         is StickerContent -> event.bestDescription
@@ -139,6 +155,7 @@ private fun MessageSearchResult.toFoundMessage(session: SessionId, room: ScopedR
         isOwn = senderId.value == session.value,
         snippet = searchSnippet(body, words),
         timestamp = timestamp,
+        primaryRoom = primaryRoom,
     )
 }
 

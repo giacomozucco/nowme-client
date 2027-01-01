@@ -82,7 +82,12 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
     var failure by remember(model) { mutableStateOf<String?>(null) }
     var active by remember(model) { mutableStateOf<Take?>(null) }
 
-    IconButton({ active = Take() }, enabled = active == null) {
+    DisposableEffect(model) { onDispose { model.recordingVoice.value = false } }
+    fun setTake(take: Take?) {
+        model.recordingVoice.value = take != null
+        active = take
+    }
+    IconButton({ setTake(Take()) }, enabled = active == null) {
         Icon(Icons.Default.Mic, label)
     }
     failure?.let { message ->
@@ -115,17 +120,17 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
                 }
             } finally {
                 pending?.delete()
-                if (active === take) active = null
+                if (active === take) setTake(null)
             }
         }
-        Dialog(onDismissRequest = { active = null }) {
+        Dialog(onDismissRequest = { setTake(null) }) {
             val focus = remember { FocusRequester() }
             var cancelFocused by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { focus.requestFocus() }
             Surface(shape = MaterialTheme.shapes.large, tonalElevation = 8.dp) {
                 Column(Modifier.padding(20.dp).onPreviewKeyEvent {
                     when (it.key) {
-                        Key.Escape -> if (it.type == KeyEventType.KeyDown) active = null
+                        Key.Escape -> if (it.type == KeyEventType.KeyDown) setTake(null)
                         Key.Enter, Key.NumPadEnter -> if (cancelFocused) {
                             return@onPreviewKeyEvent false
                         } else if (it.type == KeyEventType.KeyDown) {
@@ -144,7 +149,7 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(Modifier.width(320.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        TextButton({ active = null }, Modifier.onFocusChanged { cancelFocused = it.isFocused }) { Text(stringResource(Res.string.action_cancel)) }
+                        TextButton({ setTake(null) }, Modifier.onFocusChanged { cancelFocused = it.isFocused }) { Text(stringResource(Res.string.action_cancel)) }
                         Spacer(Modifier.weight(1f))
                         Button({ take.send = true }) { Text(stringResource(Res.string.action_send)) }
                     }

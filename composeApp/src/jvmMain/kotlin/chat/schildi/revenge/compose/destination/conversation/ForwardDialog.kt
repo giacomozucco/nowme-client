@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import chat.schildi.revenge.compose.components.AvatarImage
 import chat.schildi.revenge.compose.search.SearchInput
+import chat.schildi.revenge.model.MergedChats
 import chat.schildi.revenge.model.RevengeRoomListDataSource
 import chat.schildi.revenge.model.ScopedRoomKey
 import chat.schildi.revenge.model.conversation.*
@@ -66,12 +67,15 @@ internal fun ForwardDialog(vm: ConversationViewModel) {
 @Composable
 private fun ColumnScope.ForwardPicker(vm: ConversationViewModel) {
     val rooms by RevengeRoomListDataSource.allRooms.collectAsState(emptyList())
-    val targets = remember(rooms) { rooms.mapNotNull { it.forwardTarget() }.distinctBy { it.key } }
+    val people by MergedChats.state.collectAsState()
+    val matrixLabel = stringResource(Res.string.merged_network_matrix)
+    val entries = remember(rooms, people, matrixLabel) { rooms.forwardEntries(people, matrixLabel) }
     var query by remember { mutableStateOf("") }
     val writable = remember { mutableStateMapOf<ScopedRoomKey, Boolean>() }
-    val matches = remember(targets, query) { targets.matchingTargets(query) }
+    val chosen = remember { mutableStateMapOf<String, ScopedRoomKey>() }
+    val matches = remember(entries, query) { entries.matchingEntries(query) }
     val visible by remember(matches) {
-        derivedStateOf { matches.filter { writable[it.key] != false } }
+        derivedStateOf { matches.filter { it.writableChoices(writable).isNotEmpty() } }
     }
     val selected = remember { mutableStateMapOf<ScopedRoomKey, ForwardTarget>() }
     val list = rememberLazyListState()
@@ -84,9 +88,27 @@ private fun ColumnScope.ForwardPicker(vm: ConversationViewModel) {
             list.scrollToItem(cursor)
         }
     }
-    fun toggle(target: ForwardTarget) {
-        if (selected.remove(target.key) == null) selected[target.key] = target
+    fun selectedKeyFor(entry: ForwardEntry): ScopedRoomKey? =
+        entry.choices.firstOrNull { it.target.key in selected }?.target?.key
+
+    fun toggle(entry: ForwardEntry) {
+        val existing = selectedKeyFor(entry)
+        if (existing != null) {
+            selected.remove(existing)
+        } else {
+            entry.activeChoice(chosen[entry.id], writable)?.let { selected[it.target.key] = it.target }
+        }
     }
+
+    fun pickNetwork(entry: ForwardEntry, choice: ForwardChoice) {
+        chosen[entry.id] = choice.target.key
+        val existing = selectedKeyFor(entry)
+        if (existing != null && existing != choice.target.key) {
+            selected.remove(existing)
+        }
+        selected[choice.target.key] = choice.target
+    }
+
     fun enter() {
         // Enter only selects, so it can never send to fewer chats than expected. Ctrl+Enter or the button sends.
         visible.getOrNull(cursor)?.let(::toggle)
@@ -118,24 +140,45 @@ private fun ColumnScope.ForwardPicker(vm: ConversationViewModel) {
     }, true, { query = "" }, ::enter)
     if (visible.isEmpty()) Text(stringResource(Res.string.forward_empty))
     LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 440.dp), state = list) {
-        itemsIndexed(visible, key = { _, target -> target.key.toRaw().toString() }) { index, target ->
-            LaunchedEffect(target.key) {
-                if (target.key !in writable) {
-                    val allowed = target.key.canForwardHere()
-                    writable[target.key] = allowed
-                    if (!allowed) selected.remove(target.key)
+        itemsIndexed(visible, key = { _, entry -> entry.id }) { index, entry ->
+            val allowed = entry.writableChoices(writable)
+            // A selected network stays the one shown, even if another chat becomes the latest meanwhile.
+            val active = entry.activeChoice(selectedKeyFor(entry) ?: chosen[entry.id], writable) ?: return@itemsIndexed
+            val isSelected = selectedKeyFor(entry) != null
+            LaunchedEffect(entry.id, entry.choices.map { it.target.key }) {
+                entry.choices.forEach { choice ->
+                    val key = choice.target.key
+                    if (key !in writable) {
+                        val canSend = key.canForwardHere()
+                        writable[key] = canSend
+                        if (!canSend) selected.remove(key)
+                    }
                 }
             }
             ListItem(
-                modifier = Modifier.clickable { toggle(target) },
+                modifier = Modifier.clickable { toggle(entry) },
                 colors = ListItemDefaults.colors(containerColor = if (cursor == index)
                     MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface),
-                headlineContent = { Text(target.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingContent = { Text(target.account, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingContent = {
-                    AvatarImage(target.avatar?.let(::MediaSource), 40.dp, target.name, sessionId = target.key.sessionId)
+                headlineContent = { Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = {
+                    if (entry.isMerged) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            allowed.forEach { choice ->
+                                FilterChip(
+                                    selected = choice.target.key == active.target.key,
+                                    onClick = { pickNetwork(entry, choice) },
+                                    label = { Text(choice.network, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
+                            }
+                        }
+                    } else {
+                        Text(active.target.account, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 },
-                trailingContent = { Checkbox(target.key in selected, onCheckedChange = null) },
+                leadingContent = {
+                    AvatarImage(entry.avatar?.let(::MediaSource), 40.dp, entry.name, sessionId = entry.sessionId)
+                },
+                trailingContent = { Checkbox(isSelected, onCheckedChange = null) },
             )
         }
     }

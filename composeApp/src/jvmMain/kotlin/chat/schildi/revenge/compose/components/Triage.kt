@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.ui.input.key.Key
+import chat.schildi.revenge.model.PersonChats
 import chat.schildi.revenge.model.ScopedRoomSummary
 import chat.schildi.revenge.model.isImportant
 import androidx.compose.ui.graphics.Color
@@ -35,6 +36,7 @@ import chat.schildi.revenge.actions.ActionResult
 import chat.schildi.revenge.model.ScopedRoomId
 import chat.schildi.revenge.model.setImportant
 import chat.schildi.revenge.model.NormalUndo
+import chat.schildi.revenge.model.applyToChats
 import chat.schildi.revenge.preferences.value
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.room.RoomInfo
@@ -50,38 +52,38 @@ import kotlin.math.roundToInt
 internal val speechFallback = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 internal val feedback = MutableSharedFlow<Pair<Boolean, String?>>(extraBufferCapacity = 4)
 
-private data class MadeNormal(val key: ScopedRoomId, val undo: NormalUndo, val conversation: Boolean)
+private data class MadeNormal(val snapshots: Map<ScopedRoomId, NormalUndo>, val conversation: Boolean)
 private val madeNormal = MutableSharedFlow<MadeNormal>(extraBufferCapacity = 4)
 
 private suspend fun updateImportance(
-    key: ScopedRoomId, important: Boolean, conversation: Boolean, undo: NormalUndo? = null,
+    keys: List<ScopedRoomId>, important: Boolean, conversation: Boolean,
+    undo: Map<ScopedRoomId, NormalUndo> = emptyMap(),
 ) {
-    try {
+    val snapshots = mutableMapOf<ScopedRoomId, NormalUndo>()
+    val failure = keys.applyToChats { key ->
         UiState.currentClientFor(key.sessionId)?.getRoom(key.roomId)?.use {
-            it.setImportant(important, undo) { snapshot ->
-                madeNormal.tryEmit(MadeNormal(key, snapshot, conversation))
-            }.getOrThrow()
+            it.setImportant(important, undo[key]) { snapshot -> snapshots[key] = snapshot }
         } ?: error("Room unavailable")
-    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-        throw cancelled
-    } catch (error: Exception) {
-        co.touchlab.kermit.Logger.withTag("Triage").e("Importance update failed", error)
-        feedback.emit(conversation to error.actionReason())
     }
+    if (snapshots.isNotEmpty()) madeNormal.emit(MadeNormal(snapshots, conversation))
+    if (failure != null) feedback.emit(conversation to failure)
 }
 
-internal fun makeNormal(key: ScopedRoomId) {
-    GlobalActionsScope.launch { updateImportance(key, false, false) }
+internal fun makeNormal(keys: List<ScopedRoomId>) {
+    GlobalActionsScope.launch { updateImportance(keys, false, false) }
 }
 
 @Composable
-internal fun ScopedRoomSummary.importanceEntry(conversation: Boolean): ContextMenuCallbackEntry {
-    val important = isImportant(ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS.value())
+internal fun ScopedRoomSummary.importanceEntry(
+    conversation: Boolean, chats: List<ScopedRoomSummary> = listOf(this),
+): ContextMenuCallbackEntry {
+    val clientCounts = ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS.value()
+    val important = chats.any { it.isImportant(clientCounts) }
     return ContextMenuCallbackEntry(
         (if (important) Res.string.inbox_make_normal else Res.string.inbox_mark_important).toStringHolder(),
         rememberVectorPainter(if (important) Icons.Default.StarBorder else Icons.Default.Star),
         action = {
-            GlobalActionsScope.launch { updateImportance(key, !important, conversation) }
+            GlobalActionsScope.launch { updateImportance(chats.map { it.key }, !important, conversation) }
             ActionResult.Success()
         },
         keyboardShortcut = Key.I,
@@ -94,11 +96,11 @@ fun BoxScope.TriageFeedback(conversation: Boolean) {
     val message = stringResource(Res.string.inbox_made_normal)
     val undo = stringResource(Res.string.inbox_undo)
     LaunchedEffect(message, undo, conversation) {
-        madeNormal.collect { (key, snapshot, fromChat) ->
+        madeNormal.collect { (snapshots, fromChat) ->
             if (conversation != fromChat) return@collect
             val result = host.showSnackbar(message, undo, duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) {
-                GlobalActionsScope.launch { updateImportance(key, true, conversation, snapshot) }
+                GlobalActionsScope.launch { updateImportance(snapshots.keys.toList(), true, conversation, snapshots) }
             }
         }
     }
@@ -167,17 +169,30 @@ private class PendingRequest(val room: ScopedRoomId, val action: Request, val la
 private val pendingRequests = kotlinx.coroutines.flow.MutableStateFlow<List<PendingRequest>>(emptyList())
 private const val UNDO_MILLIS = 5_000L
 
+internal fun PersonChats.triageInfo(): RoomInfo {
+    val info = latest.summary.info
+    if (!isMerged) return info
+    val naming = primary.summary.info
+    return info.copy(name = naming.privateRoomName ?: naming.name ?: primary.key.roomId.value)
+}
+
+private fun PersonChats.cancelPendingSwipe() {
+    pendingRequests.value.filter { pending -> chats.any { it.key == pending.room } }
+        .forEach { it.undone.complete(Unit) }
+}
+
 /** A swipe is easy to make by mistake and sends recent messages to the assistant: leave time to undo it. */
-private fun askUnlessUndone(key: ScopedRoomId, target: String, action: Request, label: String, info: RoomInfo) {
-    // Another swipe on the same chat replaces the first one
-    pendingRequests.value.filter { it.room == key }.forEach { it.undone.complete(Unit) }
+private fun askUnlessUndone(person: PersonChats, target: String, action: Request, label: String) {
+    person.cancelPendingSwipe()
+    val key = person.latest.key
+    val info = person.triageInfo()
     val name = info.name?.take(40)
     val request = PendingRequest(key, action, if (name == null) label else "$label: $name")
     pendingRequests.update { it + request }
     GlobalActionsScope.launch {
-        val undone = kotlinx.coroutines.withTimeoutOrNull(UNDO_MILLIS) { request.undone.await() } != null
+        kotlinx.coroutines.withTimeoutOrNull(UNDO_MILLIS) { request.undone.await() }
         pendingRequests.update { it - request }
-        if (!undone) ask(key, target, action, label, info, null)
+        if (request.undone.complete(Unit)) ask(key, target, action, label, info, null)
     }
 }
 
@@ -217,24 +232,26 @@ private fun ask(key: ScopedRoomId, target: String, action: Request, label: Strin
 }
 
 @Composable
-fun triageEntries(key: ScopedRoomId, info: RoomInfo? = null, event: String? = null): Array<ContextMenuEntry> {
+fun triageEntries(key: ScopedRoomId, person: PersonChats? = null, event: String? = null): Array<ContextMenuEntry> {
     val target = ScPrefs.ASSISTANT_ROOM.value().trim()
     if (target.isEmpty()) return emptyArray()
     return Request.entries.map { request ->
         val label = stringResource(request.label)
         ContextMenuCallbackEntry(request.label.toStringHolder(), rememberVectorPainter(request.icon), action = {
-            ask(key, target, request, label, info, event)
+            person?.cancelPendingSwipe()
+            ask(key, target, request, label, person?.triageInfo(), event)
             ActionResult.Success()
         })
     }.toTypedArray()
 }
 
 @Composable
-fun TriageSwipe(id: ScopedRoomId, info: RoomInfo, enabled: Boolean, content: @Composable () -> Unit) {
+fun TriageSwipe(person: PersonChats, enabled: Boolean, content: @Composable () -> Unit) {
     val target = ScPrefs.ASSISTANT_ROOM.value().trim()
     if (!enabled || target.isEmpty()) return content()
+    val id = person.latest.key
     var x by remember(id, target) { mutableFloatStateOf(0f) }
-    val latest by rememberUpdatedState(info)
+    val latest by rememberUpdatedState(person)
     val schedule = stringResource(Request.Schedule.label)
     val delegate = stringResource(Request.Delegate.label)
     Box(Modifier.clipToBounds().pointerInput(id, target, schedule, delegate) {
@@ -243,7 +260,7 @@ fun TriageSwipe(id: ScopedRoomId, info: RoomInfo, enabled: Boolean, content: @Co
             onDragEnd = {
                 if (abs(x) >= size.width * .4f) {
                     val action = if (x > 0) Request.Schedule else Request.Delegate
-                    askUnlessUndone(id, target, action, if (x > 0) schedule else delegate, latest)
+                    askUnlessUndone(latest, target, action, if (x > 0) schedule else delegate)
                 }
                 x = 0f
             }

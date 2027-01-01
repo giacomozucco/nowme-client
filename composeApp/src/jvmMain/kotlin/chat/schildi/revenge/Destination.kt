@@ -29,6 +29,7 @@ import shire.res.generated.resources.manage_accounts
 import shire.res.generated.resources.message_reactions_title
 import shire.res.generated.resources.message_read_receipts_title
 import shire.res.generated.resources.push_history_title
+import shire.res.generated.resources.reply_thread_title
 import shire.res.generated.resources.room_dev_tools_title
 import shire.res.generated.resources.room_details_title
 import shire.res.generated.resources.select_account
@@ -180,6 +181,18 @@ sealed interface Destination {
         override val category = DestinationCategory.CONVERSATION_DETAILS
         @Transient
         override val title = StringResourceHolder(Res.string.threads_title)
+    }
+
+    @Serializable
+    data class ReplyThread(
+        override val sessionId: SessionId,
+        override val roomId: RoomId,
+        val eventId: EventId,
+    ) : WithRoom {
+        override val destinationId = DestinationEnum.ReplyThread
+        override val category = DestinationCategory.CONVERSATION_THREAD
+        @Transient
+        override val title = StringResourceHolder(Res.string.reply_thread_title)
     }
 
     @Serializable

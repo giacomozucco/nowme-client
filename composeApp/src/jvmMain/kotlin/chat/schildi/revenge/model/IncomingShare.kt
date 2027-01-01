@@ -10,6 +10,8 @@ import co.touchlab.kermit.Logger
 import com.beeper.android.messageformat.composer.MatrixMarkdownTextFieldState
 import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
 import io.element.android.libraries.matrix.api.core.SessionId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -140,27 +142,31 @@ object IncomingShare {
             null -> null
         }
 
-        val updated = if (textContent != null) {
-            DraftRepo.replace(
-                draftKey,
-                DraftStateWrapper(
-                    textFieldState = MatrixMarkdownTextFieldState(textContent),
-                    auxState = DraftAuxState(
-                        attachment = attachment,
-                        type = if (attachment == null) DraftType.TEXT else DraftType.ATTACHMENT,
-                    )
-                )
-            )
-        } else {
-            DraftRepo.update(draftKey) {
-                DraftAuxState(
-                    attachment = attachment,
-                    type = if (attachment == null) DraftType.TEXT else DraftType.ATTACHMENT,
-                )
-            }
+        val updated = withContext(Dispatchers.Main.immediate) {
+            if (textContent != null) {
+                val old = DraftRepo.lookupDraft(draftKey)
+                val aux = old?.auxState ?: DraftAuxState()
+                val text = if (old == null || aux.attachment != null || aux.editEventId != null) textContent
+                    else old.textFieldState.content.appendShare(textContent)
+                DraftRepo.replace(draftKey, DraftStateWrapper(
+                    textFieldState = MatrixMarkdownTextFieldState(text),
+                    auxState = aux.withShare(attachment),
+                ))
+            } else if (attachment != null) {
+                DraftRepo.update(draftKey) { it.withShare(attachment) }
+            } else false
         }
         if (sharedFile != null && (attachment == null || !updated)) {
             discardFile(sharedFile)
         }
     }
 }
+
+internal fun MatrixMarkdownContent.appendShare(shared: MatrixMarkdownContent) =
+    if (text.isEmpty()) shared else MatrixMarkdownContent(text + "\n" + shared.text, entities)
+
+internal fun DraftAuxState.withShare(file: Attachment?) = DraftAuxState(
+    type = if (file == null) DraftType.TEXT else DraftType.ATTACHMENT,
+    attachment = file,
+    inReplyTo = inReplyTo.takeIf { attachment == null && editEventId == null },
+)

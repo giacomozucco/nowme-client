@@ -1,10 +1,15 @@
 package chat.schildi.revenge.model.conversation
 
 import chat.schildi.revenge.UiState
+import chat.schildi.revenge.model.MergedPerson
 import chat.schildi.revenge.model.ScopedRoomKey
 import chat.schildi.revenge.model.ScopedRoomSummary
+import chat.schildi.revenge.model.groupByPerson
+import chat.schildi.revenge.notification.formatPersonWithNetwork
+import chat.schildi.revenge.notification.networkLabel
 import chat.schildi.matrixsdk.ScTimelineFilterSettings
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.room.CurrentUserMembership
 import io.element.android.libraries.matrix.api.room.MessageEventType
 import io.element.android.libraries.matrix.impl.timeline.RustTimeline
@@ -25,6 +30,85 @@ internal data class ForwardTarget(val key: ScopedRoomKey, val name: String, val 
 internal fun List<ForwardTarget>.matchingTargets(query: String): List<ForwardTarget> {
     val term = query.trim().foldName()
     return if (term.isEmpty()) this else filter { it.matches(term) }
+}
+
+internal data class ForwardChoice(
+    val target: ForwardTarget,
+    val network: String,
+)
+
+/** One row in the forward picker: a single chat, or a merged person with the latest chat first. */
+internal data class ForwardEntry(
+    val id: String,
+    val name: String,
+    val avatar: String?,
+    val sessionId: SessionId,
+    val choices: List<ForwardChoice>,
+) {
+    val isMerged get() = choices.size > 1
+    private val foldedName = name.foldName()
+
+    fun matches(term: String) = term in foldedName || choices.any { it.target.matches(term) }
+
+    fun writableChoices(writable: Map<ScopedRoomKey, Boolean>): List<ForwardChoice> =
+        choices.filter { writable[it.target.key] != false }
+
+    fun activeChoice(chosenKey: ScopedRoomKey?, writable: Map<ScopedRoomKey, Boolean>): ForwardChoice? {
+        val allowed = writableChoices(writable)
+        if (allowed.isEmpty()) return null
+        return chosenKey?.let { key -> allowed.firstOrNull { it.target.key == key } } ?: allowed.first()
+    }
+}
+
+internal fun List<ForwardEntry>.matchingEntries(query: String): List<ForwardEntry> {
+    val term = query.trim().foldName()
+    return if (term.isEmpty()) this else filter { it.matches(term) }
+}
+
+internal fun List<ScopedRoomSummary>.forwardEntries(
+    people: Map<SessionId, List<MergedPerson>>,
+    matrixLabel: String,
+): List<ForwardEntry> {
+    val eligible = filter {
+        val info = it.summary.info
+        !info.isSpace && info.currentUserMembership == CurrentUserMembership.JOINED
+    }.distinctBy { it.key }
+    return eligible.groupByPerson(people).mapNotNull { person ->
+        if (!person.isMerged) {
+            val room = person.primary
+            val target = room.forwardTarget() ?: return@mapNotNull null
+            ForwardEntry(
+                id = room.key.toRaw().toString(),
+                name = target.name,
+                avatar = target.avatar,
+                sessionId = room.sessionId,
+                choices = listOf(ForwardChoice(target, room.summary.info.networkLabel(matrixLabel))),
+            )
+        } else {
+            val primaryInfo = person.primary.summary.info
+            val personName = primaryInfo.privateRoomName ?: primaryInfo.name ?: person.primary.summary.roomId.value
+            val personAvatar = primaryInfo.avatarUrl ?: primaryInfo.heroes.singleOrNull()?.avatarUrl
+            val choices = person.chats.mapNotNull { chat ->
+                val raw = chat.forwardTarget() ?: return@mapNotNull null
+                val network = chat.summary.info.networkLabel(matrixLabel)
+                ForwardChoice(
+                    target = raw.copy(name = formatPersonWithNetwork(personName, network), avatar = personAvatar),
+                    network = network,
+                )
+            }
+            if (choices.isEmpty()) return@mapNotNull null
+            val personId = people[person.primary.sessionId]
+                ?.firstOrNull { person.primary.summary.roomId.value in it.rooms }
+                ?.id
+            ForwardEntry(
+                id = personId?.let { "person:${person.primary.sessionId.value}:$it" } ?: person.primary.key.toRaw().toString(),
+                name = personName,
+                avatar = personAvatar,
+                sessionId = person.primary.sessionId,
+                choices = choices,
+            )
+        }
+    }
 }
 
 internal fun ScopedRoomSummary.forwardTarget(): ForwardTarget? {

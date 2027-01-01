@@ -1,0 +1,92 @@
+package chat.schildi.revenge.notification
+
+import chat.schildi.revenge.model.MERGED_CHATS_TYPE
+import chat.schildi.revenge.model.RevengeRoomListDataSource
+import chat.schildi.revenge.model.knownPeople
+import chat.schildi.revenge.model.parseMergedChats
+import io.element.android.libraries.matrix.api.MatrixClient
+import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.room.RoomInfo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val COLD_READ_TIMEOUT_MS = 1_000L
+
+internal data class MergedNotificationPresentation(
+    val title: String?,
+    val avatarUrl: String?,
+)
+
+internal fun RoomInfo.networkLabel(matrixLabel: String): String =
+    bridgeState.firstOrNull()?.protocol?.let {
+        it.displayName?.takeIf(String::isNotBlank) ?: it.id?.takeIf(String::isNotBlank)
+    } ?: matrixLabel
+
+internal fun formatPersonWithNetwork(personName: String, network: String?): String =
+    if (network.isNullOrBlank()) personName else "$personName ($network)"
+
+internal fun shouldDismissNotificationForRoom(
+    notificationTimestamp: Long,
+    latestEventTimestamp: Long?,
+    unreadCount: Long,
+    numUnreadMessages: Long,
+    notificationCount: Long,
+    isMarkedUnread: Boolean,
+): Boolean =
+    !isMarkedUnread &&
+        unreadCount == 0L &&
+        numUnreadMessages == 0L &&
+        notificationCount == 0L &&
+        latestEventTimestamp != null &&
+        latestEventTimestamp >= notificationTimestamp
+
+/**
+ * Resolves the person's primary name, avatar, and this chat's network for a merged notification.
+ * A cold background process must not start the whole room list for this: it reads the local SDK store directly,
+ * with a short timeout so notifications always appear immediately.
+ */
+internal suspend fun resolveMergedNotification(
+    sessionId: SessionId,
+    roomId: RoomId,
+    fallbackTitle: String?,
+    fallbackAvatarUrl: String?,
+    matrixNetworkLabel: String,
+    clientProvider: suspend (SessionId) -> MatrixClient?,
+): MergedNotificationPresentation {
+    val state = knownPeople
+    val warm = sessionId in state
+    var client: MatrixClient? = null
+    suspend fun loadClient(): MatrixClient? = client ?: clientProvider(sessionId)?.also { client = it }
+
+    val person = if (warm) {
+        state[sessionId]?.firstOrNull { roomId.value in it.rooms }
+    } else {
+        withTimeoutOrNull(COLD_READ_TIMEOUT_MS) {
+            runCatching {
+                val raw = loadClient()?.getAccountData(MERGED_CHATS_TYPE)?.getOrNull()
+                parseMergedChats(raw)?.people?.firstOrNull { roomId.value in it.rooms }
+            }.getOrElse {
+                if (it is CancellationException) throw it
+                null
+            }
+        }
+    } ?: return MergedNotificationPresentation(fallbackTitle, fallbackAvatarUrl)
+
+    suspend fun roomInfo(id: RoomId): RoomInfo? =
+        (if (warm) RevengeRoomListDataSource.cachedRoom(sessionId, id)?.summary?.info else null)
+            ?: withTimeoutOrNull(COLD_READ_TIMEOUT_MS) {
+                runCatching { loadClient()?.getRoomInfo(id)?.getOrNull() }.getOrElse {
+                    if (it is CancellationException) throw it
+                    null
+                }
+            }
+
+    val primaryInfo = person.roomIds.firstNotNullOfOrNull { roomInfo(it) }
+    val thisInfo = if (primaryInfo?.id == roomId) primaryInfo else roomInfo(roomId)
+    val personName = primaryInfo?.let { it.privateRoomName ?: it.name }?.takeIf(String::isNotBlank) ?: fallbackTitle
+    val network = thisInfo?.networkLabel(matrixNetworkLabel)
+    val title = personName?.let { formatPersonWithNetwork(it, network) }
+    val avatarUrl = primaryInfo?.let { it.avatarUrl ?: it.heroes.singleOrNull()?.avatarUrl } ?: fallbackAvatarUrl
+    return MergedNotificationPresentation(title = title, avatarUrl = avatarUrl)
+}

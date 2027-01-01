@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.PublicOff
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
 import chat.schildi.lib.preferences.ScPrefs
@@ -44,6 +45,7 @@ import chat.schildi.revenge.config.keybindings.Action
 import chat.schildi.revenge.config.keybindings.DestinationEnum
 import chat.schildi.revenge.model.conversation.ConversationPermissions
 import chat.schildi.revenge.model.conversation.MessageMetadata
+import chat.schildi.revenge.model.conversation.hasKnownRepliesFlow
 import chat.schildi.revenge.model.isForwardable
 import chat.schildi.revenge.preferences.value
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -56,6 +58,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSen
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageContent
 import io.element.android.libraries.matrix.api.timeline.item.event.MessageTypeWithAttachment
 import io.element.android.libraries.matrix.api.timeline.item.event.PollContent
+import io.element.android.libraries.matrix.api.timeline.item.event.StickerContent
 import io.element.android.libraries.matrix.api.timeline.item.event.UnknownContent
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -101,11 +104,27 @@ fun EventTimelineItem.contextMenu(
     val speech = rememberSpeech(sessionId)
     val spoken = reading(sessionId)
     val showDevTools = ScPrefs.DEV_QUICK_OPTIONS.value()
-    if (messageContent == null && pollContent == null && !showDevTools) {
+    if (messageContent == null && pollContent == null && content !is StickerContent && !showDevTools) {
         return persistentListOf()
     }
     val usesKeyboard = LocalKeyboardActionHandler.current.keyboardPrimaryWithoutSettingOverride.collectAsState().value
-    val threadRootId = (threadInfo() as? EventThreadInfo.ThreadResponse)?.threadRootId?.value ?: eventId?.value
+    val realThreadInfo = threadInfo()
+    val realThreadRootId = when (realThreadInfo) {
+        is EventThreadInfo.ThreadResponse -> realThreadInfo.threadRootId.value
+        is EventThreadInfo.ThreadRoot -> eventId?.value
+        null -> null
+    }
+    val target = eventId
+    val hasKnownReplies = if (realThreadRootId == null && target != null && currentThreadId == null && inReplyTo() == null) {
+        remember(viewModel, target) { viewModel.hasKnownRepliesFlow(target) }.collectAsState(false).value
+    } else {
+        false
+    }
+    val showReplyThread = realThreadRootId == null &&
+        currentThreadId == null &&
+        eventId != null &&
+        (messageContent != null || content is StickerContent) &&
+        (inReplyTo() != null || hasKnownReplies)
     return listOfNotNull(
         // NowMe: failed messages can be sent again from the menu.
         ContextMenuActionEntry(
@@ -182,9 +201,16 @@ fun EventTimelineItem.contextMenu(
             Res.string.action_thread.toStringHolder(),
             rememberVectorPainter(Icons.Default.Gesture),
             Action.Navigation.NavigateAuto,
-            actionArgs = persistentListOf(DestinationEnum.ConversationThread.destName, sessionId.value, roomId.value, threadRootId ?: ""),
+            actionArgs = persistentListOf(DestinationEnum.ConversationThread.destName, sessionId.value, roomId.value, realThreadRootId ?: ""),
             keyboardShortcut = Key.T,
-        ).takeIf { threadRootId != null && threadRootId != currentThreadId?.value && messageContent != null },
+        ).takeIf { realThreadRootId != null && realThreadRootId != currentThreadId?.value && messageContent != null },
+        ContextMenuActionEntry(
+            Res.string.action_thread.toStringHolder(),
+            rememberVectorPainter(Icons.Default.Gesture),
+            Action.Navigation.NavigateAuto,
+            actionArgs = persistentListOf(DestinationEnum.ReplyThread.destName, sessionId.value, roomId.value, eventId?.value ?: ""),
+            keyboardShortcut = Key.T,
+        ).takeIf { showReplyThread },
         ContextMenuActionEntry(
             Res.string.action_edit.toStringHolder(),
             rememberVectorPainter(Icons.Default.Edit),

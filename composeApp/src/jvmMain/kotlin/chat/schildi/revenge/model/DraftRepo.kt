@@ -7,7 +7,13 @@ import chat.schildi.revenge.GlobalActionsScope
 import chat.schildi.revenge.ScCoroutines
 import chat.schildi.revenge.config.ScAppDirs
 import chat.schildi.revenge.model.conversation.ConversationPermissions
-import chat.schildi.revenge.store.DebouncedFileBackedStore
+import chat.schildi.revenge.config.writeTextAtomically
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import co.touchlab.kermit.Logger
 import com.beeper.android.messageformat.composer.MatrixMarkdownTextFieldState
 import com.beeper.android.messageformat.markdown.MarkdownFeature
@@ -360,20 +366,27 @@ object DraftRepo {
         }
     }
 
-    private val store by lazy {
-        DebouncedFileBackedStore(
-            file = File(ScAppDirs.getUserDataDir(), "drafts.json"),
-            serializer = ListSerializer(PersistedDraft.serializer()),
-            saveDelay = 5.seconds,
-            changes = persistenceChanges,
-            snapshot = {
-                snapshotFlow { repoState.value.drafts.mapNotNull { (key, draft) -> PersistedDraft.from(key, draft) } }.first()
-            },
-        )
-    }
+    private val file by lazy { File(ScAppDirs.getUserDataDir(), "drafts.json") }
+    private val serializer = ListSerializer(PersistedDraft.serializer())
+    private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+    private val writing = Mutex()
+    private var persistenceJob: Job? = null
+    @Volatile private var restored = false
 
+    @Synchronized
+    @OptIn(FlowPreview::class)
     fun startPersistence() {
-        store.start(persistenceScope) { records ->
+        if (persistenceJob != null) return
+        persistenceJob = persistenceScope.launch {
+            val records = try {
+                if (file.exists()) json.decodeFromString(serializer, file.readText()) else null
+            } catch (e: java.io.IOException) {
+                log.w("Could not read drafts.json", e)
+                null
+            } catch (e: IllegalArgumentException) {
+                log.w("Could not decode drafts.json", e)
+                null
+            }
             val savedDrafts = records.orEmpty()
                 .mapNotNull { record -> record.restore()?.let { record.key() to it } }
                 .toMap()
@@ -386,16 +399,42 @@ object DraftRepo {
                     current.copy(drafts = merged.toPersistentMap())
                 }
             }
+            restored = true
+            persistenceChanges.debounce(5.seconds).collect { saveDrafts() }
         }
     }
 
-    internal suspend fun stopAndFlush() = store.stopAndFlush()
+    // Serialize snapshot and replacement together so a pending debounce cannot undo a scheduled edit.
+    internal suspend fun flushDrafts() = withContext(Dispatchers.IO) {
+        writing.withLock {
+            check(restored)
+            val records = snapshotFlow {
+                repoState.value.drafts.mapNotNull { (key, draft) -> PersistedDraft.from(key, draft) }
+            }.first()
+            file.writeTextAtomically(json.encodeToString(serializer, records))
+        }
+    }
+
+    private suspend fun saveDrafts() {
+        try {
+            flushDrafts()
+        } catch (e: java.io.IOException) {
+            log.w("Could not write drafts.json", e)
+        } catch (e: SerializationException) {
+            log.w("Could not encode drafts.json", e)
+        }
+    }
+
+    internal suspend fun stopAndFlush() {
+        persistenceJob?.cancelAndJoin()
+        if (restored) saveDrafts()
+    }
 
     internal fun updateReplyPreview(draftKey: DraftKey, expected: InReplyTo.NotLoaded, preview: InReplyTo) {
         if (preview.eventId != expected.eventId) return
         repoState.update { current ->
             val draft = current.drafts[draftKey] ?: return@update current
-            if (draft.auxState.inReplyTo !== expected) return@update current
+            if (draftKey in current.sending || draft.auxState.inReplyTo !== expected) return@update current
             val updated = draft.copy(auxState = draft.auxState.copy(inReplyTo = preview))
             current.copy(drafts = (current.drafts + (draftKey to updated)).toPersistentMap())
         }
@@ -431,6 +470,17 @@ object DraftRepo {
         }
     }
 
+    internal fun restoreWhileSending(key: DraftKey, restored: DraftStateWrapper): Boolean {
+        while (true) {
+            val current = repoState.value
+            if (key !in current.sending || key in current.loadingAttachment) return false
+            val draft = current.drafts[key]
+            if (draft != null && (draft.textFieldState.content.text.isNotEmpty() || draft.auxState != DraftAuxState())) return false
+            val updated = current.copy(drafts = (current.drafts + (key to restored)).toPersistentMap())
+            if (repoState.compareAndSet(current, updated)) return true
+        }
+    }
+
     fun clearSendInProgress(draftKey: DraftKey) {
         repoState.update { it.copy(sending = it.sending - draftKey) }
     }
@@ -438,7 +488,7 @@ object DraftRepo {
     fun tryBeginLoadAttachmentAsync(draftKey: DraftKey): Boolean {
         while (true) {
             val current = repoState.value
-            if (draftKey in current.loadingAttachment) return false
+            if (draftKey in current.sending || draftKey in current.loadingAttachment) return false
             if (repoState.compareAndSet(current, current.copy(loadingAttachment = current.loadingAttachment + draftKey))) return true
         }
     }

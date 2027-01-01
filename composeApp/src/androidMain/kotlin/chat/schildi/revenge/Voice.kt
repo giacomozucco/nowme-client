@@ -62,6 +62,7 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
     fun finish(send: Boolean, keep: Boolean = false) {
         val take = active ?: return
         active = null
+        model.recordingVoice.value = false
         locked = false
         val released = elapsedRealtime()
         GlobalActionsScope.launch(recorderDispatcher) {
@@ -108,6 +109,7 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
                 } else try {
                     val take = Recording(File.createTempFile("voice", ".ogg", context.cacheDir))
                     active = take
+                    model.recordingVoice.value = true
                     take.x = event.rawX
                     take.y = event.rawY
                     GlobalActionsScope.launch(recorderDispatcher) {

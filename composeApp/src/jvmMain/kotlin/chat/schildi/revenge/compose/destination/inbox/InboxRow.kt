@@ -29,6 +29,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import chat.schildi.revenge.model.isImportant
+import chat.schildi.revenge.model.PersonChats
+import chat.schildi.revenge.model.archived
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -57,7 +59,7 @@ import chat.schildi.revenge.actions.buildNavigationActionProvider
 import chat.schildi.revenge.compose.components.AvatarImage
 import chat.schildi.revenge.compose.components.ComposeSessionScope
 import chat.schildi.revenge.compose.focus.keyFocusable
-import chat.schildi.revenge.model.ScopedRoomSummary
+import chat.schildi.revenge.model.snoozedUntil
 import chat.schildi.revenge.plaintext.EventTextFormat
 import chat.schildi.revenge.plaintext.sanitizeDirection
 import chat.schildi.revenge.actions.HierarchicalKeyboardActionProvider
@@ -85,7 +87,7 @@ import io.element.android.libraries.matrix.api.roomlist.LatestEventValue
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 import io.element.android.libraries.matrix.api.timeline.item.event.getDisplayName
 import io.element.android.libraries.matrix.api.user.MatrixUser
-import kotlinx.collections.immutable.ImmutableList
+import chat.schildi.revenge.model.ScopedRoomSummary
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.inbox_draft_preview
 import shire.res.generated.resources.Res
@@ -101,22 +103,27 @@ import kotlin.math.max
 @Composable
 fun InboxRow(
     viewModel: InboxViewModel,
-    room: ScopedRoomSummary,
+    person: PersonChats,
+    openRoom: ScopedRoomSummary,
+    draftPreview: String?,
+    openContact: (ScopedRoomKey, Boolean) -> Unit,
     user: MatrixUser?,
     needsAccountDisambiguation: Boolean,
     modifier: Modifier = Modifier,
-    drafts: ImmutableList<ThreadId?>? = null,
+    drafts: List<ThreadId?>? = null,
     iconsOnly: Boolean = false,
 ) {
+    val room = person.latest
+    val primary = person.primary.summary
     ComposeSessionScope(room.sessionId) {
         val focusId = rememberFocusId()
         val actionContext = currentActionContext()
         WithContextMenu(
             focusId = focusId,
-            entries = room.contextMenu(viewModel, focusId),
+            entries = room.contextMenu(viewModel, focusId, person, openContact),
         ) { openContextMenu ->
             val forceOpenAtUnread = ScPrefs.FORCE_OPEN_AT_UNREAD.value()
-            chat.schildi.revenge.compose.components.TriageSwipe(room.key, room.summary.info,
+            chat.schildi.revenge.compose.components.TriageSwipe(person,
                 viewModel.inboxView.collectAsState().value != chat.schildi.revenge.model.InboxView.Archived && !room.summary.isInvite()) {
                 Row(
                     modifier = modifier
@@ -128,25 +135,25 @@ fun InboxRow(
                             actionProvider = buildNavigationActionProvider(
                                 initialTitle = {
                                     ConversationViewModel.windowTitle(
-                                        roomInfo = room.summary.info,
+                                        roomInfo = primary.info,
                                         accountUserDisplayName = user?.displayName,
                                         sessionId = room.sessionId,
                                     )
                                 },
-                                keyActions = inboxRowKeyboardActionProvider(viewModel, room.key, isInvite = room.summary.isInvite()),
+                                keyActions = inboxRowKeyboardActionProvider(viewModel, person, isInvite = room.summary.isInvite()),
                                 secondaryAction = openContextMenu,
-                                copyActions = plainTextCopyAction { room.summary.info.name },
+                                copyActions = plainTextCopyAction { primary.info.name },
                             ) {
                                 val destination = Destination.Conversation(
-                                    room.sessionId,
-                                    room.summary.roomId,
-                                    preferOpenAtUnread = if (!forceOpenAtUnread && room.summary.info.preferOpenAtBottom()) {
+                                    openRoom.sessionId,
+                                    openRoom.summary.roomId,
+                                    preferOpenAtUnread = if (!forceOpenAtUnread && openRoom.summary.info.preferOpenAtBottom()) {
                                         false
                                     } else {
                                         null
                                     }
                                 )
-                                viewModel.consumePendingShareIntoDraft(actionContext, room.sessionId, room.summary.roomId)
+                                viewModel.consumePendingShareIntoDraft(actionContext, openRoom.sessionId, openRoom.summary.roomId)
                                 destination
                             },
                         )
@@ -157,14 +164,14 @@ fun InboxRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box {
-                        val bridgeProtocol = room.summary.info.bridgeState
+                        val bridgeProtocol = primary.info.bridgeState
                             .firstOrNull { it.protocol?.avatarUrl != null }
                             ?.protocol
                         val allowAvatar = !room.summary.isInvite() || !ScPrefs.HIDE_INVITE_AVATARS.value()
                         val avatarSource = if (allowAvatar) {
-                            room.summary.info.avatarUrl?.let(::MediaSource)
-                                ?: room.summary.info.heroes.singleOrNull()?.avatarUrl?.let(::MediaSource)
-                                        ?: room.summary.info.canonicalSpaceParent
+                            primary.info.avatarUrl?.let(::MediaSource)
+                                ?: primary.info.heroes.singleOrNull()?.avatarUrl?.let(::MediaSource)
+                                        ?: primary.info.canonicalSpaceParent
                                     ?.takeIf { ScPrefs.CANONICAL_PARENT_SPACE_AVATAR_FALLBACK.value() }
                                     ?.let {
                                         viewModel.spaceSummariesByKey.collectAsState().value
@@ -177,7 +184,7 @@ fun InboxRow(
                         AvatarImage(
                             source = avatarSource,
                             size = Dimens.Inbox.avatar,
-                            displayName = room.summary.info.name ?: "",
+                            displayName = primary.info.name ?: "",
                             fallbackColorSource = bridgeProtocol?.avatarUrl?.let(::MediaSource),
                         )
                         user?.avatarUrl?.takeIf { needsAccountDisambiguation }?.let { userAvatar ->
@@ -189,7 +196,11 @@ fun InboxRow(
                                 modifier = Modifier.align(Alignment.BottomStart),
                             )
                         }
-                        bridgeProtocol?.let { protocol ->
+                        if (person.isMerged && iconsOnly) {
+                            Row(Modifier.align(Alignment.BottomEnd)) {
+                                person.chats.forEach { NetworkBadge(it) }
+                            }
+                        } else if (!person.isMerged) bridgeProtocol?.let { protocol ->
                             protocol.avatarUrl?.let { bridgeAvatar ->
                                 AvatarImage(
                                     source = MediaSource(bridgeAvatar),
@@ -202,7 +213,7 @@ fun InboxRow(
                         }
                         if (iconsOnly) {
                             ScUnreadCounter(
-                                room,
+                                person,
                                 modifier = Modifier.align(Alignment.TopEnd),
                             )
                         }
@@ -214,21 +225,22 @@ fun InboxRow(
                                 .padding(start = Dimens.Inbox.avatarItemPadding)
                         ) {
                             Row(modifier = Modifier.fillMaxWidth()) {
-                                ScNameAndTimestampRow(room.summary, drafts)
+                                ScNameAndTimestampRow(person, drafts)
                             }
                             val snoozes = viewModel.snoozes.collectAsState().value
-                            snoozes.deadlines[room.key]?.takeIf { it > snoozes.now }?.let { deadline ->
+                            person.snoozedUntil(snoozes)?.let { deadline ->
                                 val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
                                 Text(org.jetbrains.compose.resources.stringResource(shire.res.generated.resources.Res.string.snooze_until,
                                     date.format(java.util.Date(deadline))), style = MaterialTheme.typography.labelSmall)
                             }
                             Row(modifier = Modifier.fillMaxWidth()) {
-                                ScLastMessageAndIndicatorRow(viewModel, room)
+                                if (person.isMerged) NetworkBadge(room)
+                                ScLastMessageAndIndicatorRow(viewModel, person, draftPreview)
                             }
                         }
-                        if (room.isImportant(ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS.value())) {
+                        if (person.isImportant(ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS.value())) {
                             IconButton(
-                                onClick = { makeNormal(room.key) },
+                                onClick = { makeNormal(person.chats.map { it.key }) },
                                 modifier = Modifier.size(40.dp),
                             ) {
                                 Icon(
@@ -248,9 +260,10 @@ fun InboxRow(
 
 @Composable
 private fun RowScope.ScNameAndTimestampRow(
-    room: RoomSummary,
-    drafts: ImmutableList<ThreadId?>? = null,
+    person: PersonChats,
+    drafts: List<ThreadId?>? = null,
 ) {
+    val room = person.primary.summary
     // Name
     val primaryName = room.info.privateRoomName ?: room.info.name ?: room.roomId.value
     val secondaryName = if (room.info.privateRoomName != null && room.info.name != null) {
@@ -323,8 +336,9 @@ private fun RowScope.ScNameAndTimestampRow(
                 }
             }
         }
+        if (person.isMerged) person.chats.forEach { NetworkBadge(it) }
         // Low prio
-        if (room.info.isLowPriority && ScPrefs.BURY_LOW_PRIORITY.value()) {
+        if (person.archived && ScPrefs.BURY_LOW_PRIORITY.value()) {
             Icon(
                 imageVector = Icons.Default.Archive,
                 contentDescription = null,
@@ -333,7 +347,7 @@ private fun RowScope.ScNameAndTimestampRow(
             )
         }
         // Timestamp
-        room.latestEventTimestamp?.let { timestamp ->
+        (if (person.isMerged) person.latest.activityTime else room.latestEventTimestamp)?.let { timestamp ->
             Text(
                 text = DateTimeFormat.formatTimestampAsDateOrTime(timestamp),
                 style = MaterialTheme.typography.bodySmall,
@@ -346,12 +360,14 @@ private fun RowScope.ScNameAndTimestampRow(
 @Composable
 private fun RowScope.ScLastMessageAndIndicatorRow(
     viewModel: InboxViewModel,
-    scopedRoom: ScopedRoomSummary,
+    person: PersonChats,
+    draftPreview: String?,
 ) {
+    val scopedRoom = person.latest
     val room = scopedRoom.summary
     // Last Message
-    val messagePreview = if (scopedRoom.draftPreview != null) {
-        AnnotatedString(stringResource(Res.string.inbox_draft_preview, scopedRoom.draftPreview))
+    val messagePreview = if (draftPreview != null) {
+        AnnotatedString(stringResource(Res.string.inbox_draft_preview, draftPreview))
     } else if (room.isInvite()) {
         room.info.inviter?.let { inviter ->
             val displayName = inviter.displayName
@@ -468,7 +484,7 @@ private fun RowScope.ScLastMessageAndIndicatorRow(
                 }
             }
         }
-        ScUnreadCounter(scopedRoom)
+        ScUnreadCounter(person)
     }
 }
 
@@ -481,6 +497,21 @@ data class RoomUnreadCounts(
 ) {
     fun hasUnread() = markedUnread || notificationCount > 0L || highlightCount > 0L || unreadCount > 0L || unreadUnderestimate
     fun canMarkUnread() = !markedUnread && notificationCount == 0L && highlightCount == 0L
+}
+
+internal operator fun RoomUnreadCounts.plus(other: RoomUnreadCounts) = RoomUnreadCounts(
+    highlightCount + other.highlightCount,
+    notificationCount + other.notificationCount,
+    unreadCount + other.unreadCount,
+    markedUnread || other.markedUnread,
+    unreadUnderestimate || other.unreadUnderestimate,
+)
+
+@Composable
+internal fun PersonChats.unreadCounts(): RoomUnreadCounts {
+    var counts = latest.summary.unreadCounts()
+    for (index in 1 until chats.size) counts += chats[index].summary.unreadCounts()
+    return counts
 }
 
 @Composable
@@ -508,17 +539,21 @@ fun RoomSummary.unreadCounts(): RoomUnreadCounts {
 
 @Composable
 private fun ScUnreadCounter(
-    scopedRoom: ScopedRoomSummary,
+    person: PersonChats,
     modifier: Modifier = Modifier,
 ) {
-    val room = scopedRoom.summary
-    val (highlightCount, notificationCount, unreadCount, markedUnread, underestimate) = room.unreadCounts()
+    val invites = person.chats.filter { it.summary.isInvite() }
+    val unseen = if (invites.isEmpty()) false else {
+        val seen = remember { UiState.appStateStore.seenInvites() }.collectAsState(emptySet()).value
+        invites.any { it.key !in seen }
+    }
+    val (highlightCount, notificationCount, unreadCount, markedUnread, underestimate) = person.unreadCounts()
     val count: String
     val badgeColor: Color
     var outlinedBadge = false
     when {
-        room.isInvite() -> {
-            if (UiState.appStateStore.isInviteSeenFlow(scopedRoom.key).collectAsState(false).value) {
+        invites.size == person.chats.size -> {
+            if (!unseen) {
                 return
             }
             count = "!"
@@ -553,6 +588,10 @@ private fun ScUnreadCounter(
             count = "?"
             badgeColor = MaterialTheme.scExposures.unreadBadgeColor
         }
+        unseen -> {
+            count = "!"
+            badgeColor = MaterialTheme.scExposures.notificationBadgeColor
+        }
         else -> {
             // No badge to show
             return
@@ -569,7 +608,7 @@ private fun ScUnreadCounter(
             .sizeIn(minWidth = 24.dp, minHeight = 24.dp)
     ) {
         Text(
-            text = count,
+            text = if (unseen && count != "!") "$count!" else count,
             color = if (outlinedBadge) badgeColor else MaterialTheme.scExposures.colorOnAccent,
             style = MaterialTheme.typography.bodySmall.let { if (outlinedBadge) it.copy(fontWeight = FontWeight.Bold) else it },
             maxLines = 1,
@@ -586,11 +625,12 @@ fun RoomSummary.isInvite() = info.currentUserMembership == CurrentUserMembership
 @Composable
 private fun inboxRowKeyboardActionProvider(
     viewModel: InboxViewModel,
-    room: ScopedRoomKey,
+    person: PersonChats,
     isInvite: Boolean,
 ): HierarchicalKeyboardActionProvider {
-    val ownHandler = remember(viewModel, room, isInvite) {
-        viewModel.getKeyboardActionProviderForRoom(room.sessionId, room.roomId, isInvite)
+    val ownHandler = remember(viewModel, person, isInvite) {
+        val room = person.latest.key
+        viewModel.getKeyboardActionProviderForRoom(room.sessionId, room.roomId, isInvite, person)
     }
     return ownHandler.hierarchicalKeyboardActionProvider()
 }

@@ -10,6 +10,7 @@ enum class DestinationEnum(
     Conversation("Conversation", listOf("room", "conversation", "chat")),
     CreateRoom("CreateRoom", listOf("createRoom")),
     ConversationThread("ConversationThread", listOf("thread")),
+    ReplyThread("ReplyThread", listOf("replyThread")),
     ConversationPins("ConversationPins", listOf("pinnedMessages")),
     ConversationOpenedAtBottom("ConversationOpenedAtBottom"), // Alias to Conversation but bypass open-at-unread setting
     RoomDetails("RoomDetails", listOf("roomDetails", "roomInfo")),
@@ -74,6 +75,7 @@ val ALLOWED_DESTINATION_STRINGS = listOf(
     DestinationEnum.RoomDetails.allDestinationNames(),
     DestinationEnum.RoomMembers.allDestinationNames(),
     DestinationEnum.RoomThreads.allDestinationNames(),
+    DestinationEnum.ReplyThread.allDestinationNames(),
     DestinationEnum.MessageReactions.allDestinationNames(),
     DestinationEnum.MessageReadReceipts.allDestinationNames(),
     DestinationEnum.SpaceDiscovery.allDestinationNames(),
@@ -86,9 +88,9 @@ val ALLOWED_DESTINATION_STRINGS = listOf(
     DestinationEnum.SpaceDiscoveryDetailsSplit.allDestinationNames(),
 ).flatten()
 
-fun String.destinationRequiresSessionId() = this in listOf("chat", "conversation", "room", "roomDetails", "members", "threads", "reactions", "chatDetails", "conversationDetails", "accountDevTools", "roomDevTools", "pushHistory", "spaceDiscovery", "spaceDetails", "verificationRequest")
-fun String.destinationRequiresResolvableRoom() = this in listOf("chat", "conversation", "room", "roomDetails", "members", "threads", "reactions", "chatDetails", "conversationDetails", "roomDevTools", "spaceDiscovery", "spaceDetails")
-fun String.destinationRequiresEventId() = this in listOf("reactions")
+fun String.destinationRequiresSessionId() = this in listOf("chat", "conversation", "room", "roomDetails", "members", "threads", "replyThread", "reactions", "chatDetails", "conversationDetails", "accountDevTools", "roomDevTools", "pushHistory", "spaceDiscovery", "spaceDetails", "verificationRequest")
+fun String.destinationRequiresResolvableRoom() = this in listOf("chat", "conversation", "room", "roomDetails", "members", "threads", "replyThread", "reactions", "chatDetails", "conversationDetails", "roomDevTools", "spaceDiscovery", "spaceDetails")
+fun String.destinationRequiresEventId() = this in listOf("reactions", "replyThread")
 
 data object NavigationDestinationSessionId : ActionArgumentContextBased {
     override val name: String = "NavigationDestinationSessionId"

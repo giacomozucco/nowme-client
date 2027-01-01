@@ -50,6 +50,7 @@ fun ConversationItemRow(
     showBackwardPagingIndicator: Boolean,
     showForwardPagingIndicator: Boolean,
     modifier: Modifier = Modifier,
+    mergedUnreadLine: Boolean? = null,
     debugSeparatorLines: ImmutableList<TimelineItemDebugLineInstance> = persistentListOf(),
 ) {
     val fullyReadEvent = viewModel.cachedFullyRead.collectAsState().value
@@ -59,7 +60,7 @@ fun ConversationItemRow(
         is MatrixTimelineItem.Event -> currentThreadId != null && item.item.eventId?.value == currentThreadId.value
         MatrixTimelineItem.Other -> false
     }
-    if (isFirstUnreadEvent) {
+    if (isFirstUnreadEvent && mergedUnreadLine == null) {
         // Changed target event clears the seen marker, so need to re-set if it changes
         val targetEvent = viewModel.targetEvent.collectAsState().value
         SideEffect((item.item as? MatrixTimelineItem.Event)?.eventId, targetEvent) {
@@ -97,16 +98,16 @@ fun ConversationItemRow(
             }
 
             is MatrixTimelineItem.Event -> {
-                val showUnreadLine = isFirstUnreadEvent &&
+                val showUnreadLine = mergedUnreadLine ?: (isFirstUnreadEvent &&
                         previousEvent != null &&
-                        (!item.item.event.isOwn || fullyReadEvent?.usedAsJumpTarget == true)
+                        (!item.item.event.isOwn || fullyReadEvent?.usedAsJumpTarget == true))
                 if (showUnreadLine) {
                     NewMessagesLine(
                         instance = NewMessageLineInstance.ReadMarker,
                     )
                 }
 
-                val directPreviousEvent = (previous?.item as? MatrixTimelineItem.Event)?.event
+                val directPreviousEvent = (previous?.takeIf { it.sourceRoom == item.sourceRoom }?.item as? MatrixTimelineItem.Event)?.event
                 val previousSender = directPreviousEvent?.sender?.takeIf { !showUnreadLine }
                 val isSameAsPreviousSender = previousSender == item.item.event.sender &&
                         directPreviousEvent.content is MessageContent &&

@@ -7,6 +7,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import chat.schildi.revenge.compose.components.importanceEntry
 import chat.schildi.revenge.model.RevengeRoomListDataSource
+import chat.schildi.revenge.model.MergedChats
+import chat.schildi.revenge.model.ScopedRoomId
+import chat.schildi.revenge.model.groupByPerson
+import chat.schildi.revenge.model.mergeable
+import chat.schildi.revenge.compose.destination.inbox.ContactMergeDialog
+import chat.schildi.revenge.compose.destination.inbox.contactEntry
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Check
@@ -18,6 +24,11 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.Icon
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import kotlinx.collections.immutable.toPersistentList
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -296,13 +307,25 @@ fun ConversationTopNavigation(
                         }
                     }
                     if (hasTimeline) {
-                        val room = RevengeRoomListDataSource.allRooms.collectAsState(emptyList()).value
-                            .firstOrNull { it.sessionId == viewModel.sessionId && it.summary.roomId == viewModel.roomId }
+                        val rooms = RevengeRoomListDataSource.allRooms.collectAsState(emptyList()).value
+                        val people = MergedChats.state.collectAsState().value
+                        val person = remember(rooms, people, viewModel) {
+                            rooms.groupByPerson(people).firstOrNull { person ->
+                                person.chats.any { it.sessionId == viewModel.sessionId && it.summary.roomId == viewModel.roomId }
+                            }
+                        }
+                        val room = person?.chats?.first { it.summary.roomId == viewModel.roomId }
+                        var contact by remember { mutableStateOf<Pair<ScopedRoomId, Boolean>?>(null) }
+                        contact?.let { (source, separate) -> ContactMergeDialog(source, separate) { contact = null } }
                         if (room != null) {
                             val focusId = rememberFocusId()
                             WithContextMenu(
                                 focusId = focusId,
-                                entries = persistentListOf(room.importanceEntry(conversation = true)),
+                                entries = listOfNotNull(
+                                    room.importanceEntry(conversation = true, chats = person.chats),
+                                    if (room.mergeable) contactEntry(person.primary.key, false) { id, separate -> contact = id to separate } else null,
+                                    if (person.isMerged) contactEntry(person.primary.key, true) { id, separate -> contact = id to separate } else null,
+                                ).toPersistentList(),
                             ) { openContextMenu ->
                                 TopNavigationIcon(
                                     Icons.Default.MoreVert,
