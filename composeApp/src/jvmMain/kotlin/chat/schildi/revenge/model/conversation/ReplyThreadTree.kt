@@ -3,6 +3,7 @@ package chat.schildi.revenge.model.conversation
 import io.element.android.libraries.matrix.api.exception.ClientException
 import io.element.android.libraries.matrix.api.exception.ErrorKind
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -34,6 +35,7 @@ data class RawEventMeta(
     val senderId: String?,
     val isRedacted: Boolean,
     val isEncrypted: Boolean,
+    val isThreadFallback: Boolean = false,
 )
 
 /**
@@ -142,8 +144,10 @@ fun parseRawEventMeta(rawJson: String?): RawEventMeta? {
     return try {
         val obj = Json.parseToJsonElement(rawJson).jsonObject
         val content = obj["content"]?.jsonObject
-        val inReplyToEventId = content
-            ?.get("m.relates_to")?.jsonObject
+        val relation = content?.get("m.relates_to")?.jsonObject
+        val fallback = relation?.get("rel_type")?.jsonPrimitive?.contentOrNull == "m.thread" &&
+            relation?.get("is_falling_back")?.jsonPrimitive?.booleanOrNull == true
+        val inReplyToEventId = relation
             ?.get("m.in_reply_to")?.jsonObject
             ?.get("event_id")?.jsonPrimitive?.contentOrNull
             ?.takeIf { it.isNotBlank() }
@@ -153,7 +157,8 @@ fun parseRawEventMeta(rawJson: String?): RawEventMeta? {
         val isEncrypted = type == "m.room.encrypted"
         val isRedacted = obj["unsigned"]?.jsonObject?.get("redacted_because") != null
         RawEventMeta(
-            inReplyToEventId = inReplyToEventId,
+            inReplyToEventId = inReplyToEventId.takeUnless { fallback },
+            isThreadFallback = fallback,
             timestamp = timestamp,
             senderId = senderId,
             isRedacted = isRedacted,

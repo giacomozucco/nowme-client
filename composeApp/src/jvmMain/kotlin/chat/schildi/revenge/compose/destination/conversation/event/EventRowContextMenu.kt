@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.PublicOff
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
 import chat.schildi.lib.preferences.ScPrefs
@@ -45,7 +44,6 @@ import chat.schildi.revenge.config.keybindings.Action
 import chat.schildi.revenge.config.keybindings.DestinationEnum
 import chat.schildi.revenge.model.conversation.ConversationPermissions
 import chat.schildi.revenge.model.conversation.MessageMetadata
-import chat.schildi.revenge.model.conversation.hasKnownRepliesFlow
 import chat.schildi.revenge.model.isForwardable
 import chat.schildi.revenge.preferences.value
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -114,17 +112,10 @@ fun EventTimelineItem.contextMenu(
         is EventThreadInfo.ThreadRoot -> eventId?.value
         null -> null
     }
-    val target = eventId
-    val hasKnownReplies = if (realThreadRootId == null && target != null && currentThreadId == null && inReplyTo() == null) {
-        remember(viewModel, target) { viewModel.hasKnownRepliesFlow(target) }.collectAsState(false).value
-    } else {
-        false
-    }
     val showReplyThread = realThreadRootId == null &&
         currentThreadId == null &&
         eventId != null &&
-        (messageContent != null || content is StickerContent) &&
-        (inReplyTo() != null || hasKnownReplies)
+        (messageContent != null || content is StickerContent || pollContent != null)
     return listOfNotNull(
         // NowMe: failed messages can be sent again from the menu.
         ContextMenuActionEntry(

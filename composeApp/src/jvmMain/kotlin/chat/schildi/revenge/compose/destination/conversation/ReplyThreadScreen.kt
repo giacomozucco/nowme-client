@@ -1,6 +1,7 @@
 package chat.schildi.revenge.compose.destination.conversation
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -8,19 +9,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.AddReaction
 import androidx.compose.material.icons.filled.Code
@@ -29,10 +29,11 @@ import androidx.compose.material.icons.filled.CopyAll
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiPeople
-import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -50,7 +51,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chat.schildi.lib.preferences.ScPrefs
@@ -58,29 +64,31 @@ import chat.schildi.resources.toStringHolder
 import chat.schildi.revenge.DateTimeFormat
 import chat.schildi.revenge.Destination
 import chat.schildi.revenge.Dimens
+import chat.schildi.revenge.LocalDestinationState
 import chat.schildi.revenge.LocalMatrixBodyDrawStyle
 import chat.schildi.revenge.LocalMatrixBodyFormatter
 import chat.schildi.revenge.actions.CopyActions
 import chat.schildi.revenge.actions.FocusRole
 import chat.schildi.revenge.actions.InteractionAction
+import chat.schildi.revenge.actions.LocalKeyboardActionHandler
 import chat.schildi.revenge.actions.LocalKeyboardActionProvider
 import chat.schildi.revenge.actions.LocalListActionProvider
 import chat.schildi.revenge.actions.LocalRoomContextSuggestionsProvider
 import chat.schildi.revenge.actions.actionProvider
 import chat.schildi.revenge.actions.hierarchicalKeyboardActionProvider
 import chat.schildi.revenge.actions.rememberListActions
+import chat.schildi.revenge.compose.components.AvatarImage
 import chat.schildi.revenge.compose.components.ContextMenuActionEntry
 import chat.schildi.revenge.compose.components.ContextMenuEntry
-import chat.schildi.revenge.compose.components.EmptyListScreen
 import chat.schildi.revenge.compose.components.LocalSessionId
+import chat.schildi.revenge.compose.components.TopNavigation
+import chat.schildi.revenge.compose.components.TopNavigationIcon
 import chat.schildi.revenge.compose.components.WithContextMenu
 import chat.schildi.revenge.compose.destination.conversation.event.EventContentLayout
 import chat.schildi.revenge.compose.destination.conversation.event.ReadReceiptsRow
-import chat.schildi.revenge.compose.destination.conversation.event.drawJumpTargetDecoration
 import chat.schildi.revenge.compose.destination.conversation.event.message.TimestampOverlayContent
 import chat.schildi.revenge.compose.destination.conversation.event.message.timestampOverlayContent
 import chat.schildi.revenge.compose.destination.conversation.event.reaction.ReactionContent
-import chat.schildi.revenge.compose.destination.conversation.userlist.ConversationDetailsTopNavigation
 import chat.schildi.revenge.compose.destination.conversation.virtual.PagingIndicator
 import chat.schildi.revenge.compose.focus.FocusContainer
 import chat.schildi.revenge.compose.focus.keyFocusable
@@ -90,22 +98,24 @@ import chat.schildi.revenge.config.keybindings.DestinationEnum
 import chat.schildi.revenge.matrixBodyDrawStyle
 import chat.schildi.revenge.matrixBodyFormatter
 import chat.schildi.revenge.model.LocalMediaPolicy
-import chat.schildi.revenge.model.shouldApplyMediaPolicy
 import chat.schildi.revenge.model.conversation.ConversationPermissions
 import chat.schildi.revenge.model.conversation.LocalEventActionViewModel
 import chat.schildi.revenge.model.conversation.ReplyPlaceholderReason
 import chat.schildi.revenge.model.conversation.ReplyThreadItem
 import chat.schildi.revenge.model.conversation.ReplyThreadViewModel
 import chat.schildi.revenge.model.conversation.TimestampSettings
+import chat.schildi.revenge.model.shouldApplyMediaPolicy
 import chat.schildi.revenge.plaintext.EventTextFormat
 import chat.schildi.revenge.preferences.value
 import chat.schildi.revenge.publishTitle
 import chat.schildi.revenge.viewModelKey
 import chat.schildi.theme.LocalMessageStyle
+import chat.schildi.theme.scExposures
 import com.beeper.android.messageformat.rememberMatrixFormatInteractionState
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.matrix.api.room.CreateTimelineParams
 import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.timeline.item.event.EventCanBeEdited
@@ -118,8 +128,10 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import shire.res.generated.resources.Res
+import shire.res.generated.resources.action_back
 import shire.res.generated.resources.action_copy_body
 import shire.res.generated.resources.action_copy_event_source
 import shire.res.generated.resources.action_download
@@ -127,17 +139,23 @@ import shire.res.generated.resources.action_download_and_open
 import shire.res.generated.resources.action_react
 import shire.res.generated.resources.action_redact
 import shire.res.generated.resources.action_reply
+import shire.res.generated.resources.action_thread
 import shire.res.generated.resources.action_view_event_source
 import shire.res.generated.resources.action_view_reactions
 import shire.res.generated.resources.action_view_user
+import shire.res.generated.resources.reply_thread_count
 import shire.res.generated.resources.reply_thread_deleted_parent
 import shire.res.generated.resources.reply_thread_error
 import shire.res.generated.resources.reply_thread_jump_to_chat
+import shire.res.generated.resources.reply_thread_level
 import shire.res.generated.resources.reply_thread_load_more
 import shire.res.generated.resources.reply_thread_loading
 import shire.res.generated.resources.reply_thread_loading_more
 import shire.res.generated.resources.reply_thread_missing_parent
 import shire.res.generated.resources.reply_thread_more_replies_hint
+import shire.res.generated.resources.reply_thread_no_replies
+import shire.res.generated.resources.reply_thread_opened_level
+import shire.res.generated.resources.reply_thread_retry
 import shire.res.generated.resources.reply_thread_title
 import shire.res.generated.resources.reply_thread_undecryptable_parent
 
@@ -172,27 +190,29 @@ fun ReplyThreadScreen(
         viewModel.retryAncestors()
     }
 
+    val focusIndex = threadState?.items?.indexOfFirst { it.isFocus } ?: -1
+    val replyCount = if (threadState == null || focusIndex < 0) 0 else threadState.items.size - focusIndex - 1
+    val peek = with(LocalDensity.current) { 56.dp.roundToPx() }
     var scrolledToFocus by remember(destination) { mutableStateOf(false) }
-    LaunchedEffect(threadState?.items, threadState?.isLoadingAncestors, scrolledToFocus) {
+    LaunchedEffect(destination, focusIndex, threadState?.isLoadingAncestors) {
         if (scrolledToFocus || threadState == null || threadState.isLoadingAncestors) return@LaunchedEffect
-        val items = threadState.items
-        val focusIndex = items.indexOfFirst { it.isFocus }
         if (focusIndex >= 0) {
             scrolledToFocus = true
-            if (focusIndex > 0) {
-                listState.scrollToItem((focusIndex - 1).coerceAtLeast(0))
-            }
+            if (!listState.isScrollInProgress) listState.scrollToItem(focusIndex, -peek)
         }
     }
 
     BoxWithConstraints(
         modifier
             .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                WindowInsets.safeDrawing,
             )
             .fillMaxSize()
     ) {
-        val messageStyle = LocalMessageStyle.current.let {
+        val compact = maxWidth < 600.dp
+        val rowPadding = if (compact) 12.dp else Dimens.windowPadding
+        val style = LocalMessageStyle.current
+        val messageStyle = (if (compact) style.copy(avatarSize = 28.dp, otherSideMargin = 16.dp) else style).let {
             if (roomInfo?.isDirect == true) {
                 it.maybeHideIncomingSender(
                     maxWidth,
@@ -216,89 +236,101 @@ fun ReplyThreadScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             Column(contentModifier.fillMaxSize()) {
-                ConversationDetailsTopNavigation(stringResource(Res.string.reply_thread_title))
+                val destinationState = LocalDestinationState.current
+                val keyHandler = LocalKeyboardActionHandler.current
+                TopNavigation {
+                    TopNavigationIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.action_back)) {
+                        destinationState?.closeScreen(keyHandler)
+                    }
+                    val protocol = roomInfo?.bridgeState?.firstOrNull { it.protocol?.avatarUrl != null }?.protocol
+                    protocol?.avatarUrl?.let { url ->
+                        val name = protocol.displayName ?: protocol.id ?: destination.roomId.value
+                        AvatarImage(MediaSource(url), 20.dp, name, Modifier.padding(2.dp), contentDescription = name)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        val title = stringResource(Res.string.reply_thread_title)
+                        val count = pluralStringResource(Res.plurals.reply_thread_count, replyCount, replyCount)
+                        val suffix = if (threadState?.mayHaveMoreReplies == true) "+" else ""
+                        Text(if (focusIndex < 0) title else "$title · $count$suffix", style = MaterialTheme.typography.titleMedium)
+                        roomInfo?.name?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
 
                 if (loadFailed) {
-                    Text(
-                        text = stringResource(Res.string.reply_thread_error),
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.fillMaxWidth().padding(Dimens.windowPadding),
-                    )
+                    Row(Modifier.fillMaxWidth().padding(horizontal = rowPadding), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(Res.string.reply_thread_error),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(onClick = viewModel::retryLoading) {
+                            Text(stringResource(Res.string.reply_thread_retry))
+                        }
+                    }
                 }
                 if (threadState == null || threadState.items.isEmpty()) {
                     if (loadFailed) return@Column
-                    EmptyListScreen(
-                        title = Res.string.reply_thread_loading.toStringHolder(),
-                        icon = rememberVectorPainter(Icons.Default.Forum),
-                        isSearching = false,
-                        isLoading = true,
-                        loadState = viewModel.loadState,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ThreadLoading(
+                        stringResource(Res.string.reply_thread_loading),
+                        Modifier.weight(1f),
                     )
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         state = listState,
-                        contentPadding = WindowInsets.navigationBars
-                            .only(WindowInsetsSides.Bottom)
-                            .asPaddingValues(),
                         verticalArrangement = Arrangement.spacedBy(Dimens.Conversation.messageSameSenderPadding),
                     ) {
                         if (threadState.isLoadingAncestors) {
-                            item(key = "loading_ancestors") {
+                            item(key = "loading_ancestors", contentType = "loading") {
                                 PagingIndicator(Modifier.padding(vertical = Dimens.listPadding))
                             }
                         }
 
-                        items(
+                        itemsIndexed(
                             items = threadState.items,
-                            key = { it.eventId.value },
-                        ) { item ->
+                            key = { _, item -> item.eventId.value },
+                            contentType = { _, item -> item::class },
+                        ) { index, item ->
+                            val previous = threadState.items.getOrNull(index - 1)
                             ReplyThreadRow(
                                 viewModel = viewModel,
                                 item = item,
+                                horizontalPadding = rowPadding,
+                                sameSender = compact && previous != null && !previous.isFocus && !item.isFocus &&
+                                    previous.depth == item.depth && previous.sender != null && previous.sender == item.sender,
                                 roomMembersById = roomMembersById,
                                 roomPermissions = roomPermissions,
                                 timestampSettings = timestampSettings,
                             )
                         }
-
-                        if (threadState.isLoadingReplies) {
-                            item(key = "loading_replies") {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = Dimens.windowPadding, vertical = Dimens.listPadding),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = stringResource(Res.string.reply_thread_loading_more),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        } else if (threadState.mayHaveMoreReplies) {
-                            item(key = "more_replies_banner") {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = Dimens.windowPadding, vertical = Dimens.listPadding),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(Res.string.reply_thread_more_replies_hint),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    OutlinedButton(onClick = viewModel::loadMoreReplies) {
-                                        Text(stringResource(Res.string.reply_thread_load_more))
-                                    }
-                                }
+                    }
+                    if (threadState.isLoadingReplies) {
+                        ThreadLoading(stringResource(Res.string.reply_thread_loading_more))
+                    } else if (!loadFailed && threadState.mayHaveMoreReplies) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimens.windowPadding, vertical = Dimens.listPadding),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.reply_thread_more_replies_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedButton(onClick = viewModel::loadMoreReplies) {
+                                Text(stringResource(Res.string.reply_thread_load_more))
                             }
                         }
+                    } else if (!loadFailed && !threadState.isLoadingAncestors && focusIndex >= 0 && replyCount == 0) {
+                        Text(
+                            stringResource(Res.string.reply_thread_no_replies),
+                            Modifier.align(Alignment.CenterHorizontally).padding(Dimens.listPadding),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
@@ -307,28 +339,61 @@ fun ReplyThreadScreen(
 }
 
 @Composable
+private fun ThreadLoading(label: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(vertical = Dimens.listPadding),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircularProgressIndicator(Modifier.padding(end = 8.dp).size(16.dp), strokeWidth = 2.dp)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private val ReplyThreadItem.sender: UserId?
+    get() = when (this) {
+        is ReplyThreadItem.TimelineEvent -> event.sender
+        is ReplyThreadItem.FetchedEvent -> senderId
+        is ReplyThreadItem.Placeholder -> null
+    }
+
+@Composable
 private fun ReplyThreadRow(
     viewModel: ReplyThreadViewModel,
     item: ReplyThreadItem,
     roomMembersById: ImmutableMap<UserId, RoomMember>,
     roomPermissions: ConversationPermissions?,
     timestampSettings: TimestampSettings,
+    horizontalPadding: Dp,
+    sameSender: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val indentDepth = item.clampedIndentDepth()
     val indentStart = REPLY_INDENT_STEP * indentDepth
     val guideColor = MaterialTheme.colorScheme.outlineVariant
+    val accent = MaterialTheme.scExposures.accentColor
+    val description = stringResource(
+        if (item.isFocus) Res.string.reply_thread_opened_level else Res.string.reply_thread_level,
+        item.depth,
+    )
     val focusBg = if (item.isFocus) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+        accent.copy(alpha = if (MaterialTheme.scExposures.isDarkTheme) 0.14f else 0.12f)
     } else {
         Color.Transparent
     }
 
     val indentModifier = modifier
         .fillMaxWidth()
+        .semantics { stateDescription = description }
         .padding(start = indentStart)
+        .background(focusBg, Dimens.Conversation.messageBubbleShape)
         .let { base ->
-            if (indentDepth > 0) {
+            if (item.isFocus) {
+                base.drawBehind {
+                    val width = 3.dp.toPx()
+                    drawLine(accent, Offset(width / 2, 0f), Offset(width / 2, size.height), width)
+                }
+            } else if (indentDepth > 0) {
                 base.drawBehind {
                     val x = 4.dp.toPx()
                     drawLine(
@@ -349,8 +414,8 @@ private fun ReplyThreadRow(
                 item = item,
                 roomMembersById = roomMembersById,
                 modifier = indentModifier
-                    .background(focusBg, Dimens.Conversation.messageBubbleShape)
-                    .drawJumpTargetDecoration(enabled = item.isFocus),
+                    .keyFocusable(role = FocusRole.LIST_ITEM)
+                    .padding(horizontal = horizontalPadding, vertical = 4.dp),
             )
         }
         is ReplyThreadItem.TimelineEvent,
@@ -430,9 +495,7 @@ private fun ReplyThreadRow(
                                 copyActions = copyActions,
                             ),
                         )
-                        .background(focusBg, Dimens.Conversation.messageBubbleShape)
-                        .drawJumpTargetDecoration(enabled = item.isFocus)
-                        .padding(horizontal = Dimens.windowPadding, vertical = 2.dp),
+                        .padding(horizontal = horizontalPadding, vertical = 2.dp),
                 ) {
                     when (item) {
                         is ReplyThreadItem.TimelineEvent -> {
@@ -452,7 +515,7 @@ private fun ReplyThreadRow(
                                 senderProfile = item.event.senderProfile,
                                 isOwn = item.event.isOwn,
                                 timestamp = overlay.getOrNull(),
-                                isSameAsPreviousSender = false,
+                                isSameAsPreviousSender = sameSender,
                                 // Parent is already shown directly above in the thread hierarchy.
                                 inReplyTo = null,
                                 threadInfo = item.event.threadInfo(),
@@ -496,7 +559,7 @@ private fun ReplyThreadRow(
                                 senderProfile = item.senderProfile,
                                 isOwn = item.isOwn,
                                 timestamp = timestampOverlay,
-                                isSameAsPreviousSender = false,
+                                isSameAsPreviousSender = sameSender,
                                 inReplyTo = null,
                                 threadInfo = null,
                                 roomMembersById = roomMembersById,
@@ -526,7 +589,6 @@ private fun ReplyPlaceholderRow(
     val timeLabel = item.timestamp?.let { DateTimeFormat.formatTimestampAsDateOrTime(it) }
     Box(
         modifier = modifier
-            .padding(horizontal = Dimens.windowPadding, vertical = 4.dp)
             .background(
                 MaterialTheme.colorScheme.surfaceContainerLow,
                 Dimens.Conversation.messageBubbleShape,
@@ -604,6 +666,10 @@ private fun ReplyThreadReactionsRow(
                         },
                         Dimens.Conversation.reactionShape,
                     )
+                    .let {
+                        if (includesSelf) it.border(1.dp, MaterialTheme.colorScheme.onSurface, Dimens.Conversation.reactionShape)
+                        else it
+                    }
                     .keyFocusable(
                         role = FocusRole.NESTED_AUX_ITEM,
                         actionProvider = actionProvider(
@@ -612,6 +678,7 @@ private fun ReplyThreadReactionsRow(
                             },
                         ),
                     )
+                    .heightIn(min = 36.dp)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -659,6 +726,13 @@ private fun replyThreadContextMenu(
     val showDevTools = ScPrefs.DEV_QUICK_OPTIONS.value()
 
     return listOfNotNull(
+        ContextMenuActionEntry(
+            Res.string.action_thread.toStringHolder(),
+            rememberVectorPainter(Icons.Default.Gesture),
+            Action.Navigation.NavigateAuto,
+            actionArgs = persistentListOf(DestinationEnum.ReplyThread.destName, sessionId.value, roomId.value, item.eventId.value),
+            keyboardShortcut = Key.T,
+        ).takeIf { !item.isFocus },
         ContextMenuActionEntry(
             Res.string.reply_thread_jump_to_chat.toStringHolder(),
             rememberVectorPainter(Icons.Default.Navigation),

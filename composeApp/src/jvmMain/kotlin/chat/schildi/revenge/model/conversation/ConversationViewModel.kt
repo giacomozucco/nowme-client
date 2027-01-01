@@ -916,9 +916,6 @@ class ConversationViewModel(
         val query: String?,
     ) {
         val reversed = items?.asReversed()?.toPersistentList()
-        val repliedToEventIds: Set<EventId> = items?.mapNotNullTo(HashSet()) { scItem ->
-            (scItem.item as? MatrixTimelineItem.Event)?.event?.inReplyTo()?.eventId
-        }.orEmpty()
     }
 
     private val hidden = HiddenEvents(roomId)

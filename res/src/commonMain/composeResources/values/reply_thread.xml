@@ -1,5 +1,12 @@
 <resources>
-    <string name="reply_thread_title">Reply thread</string>
+    <string name="reply_thread_title">Thread</string>
+    <plurals name="reply_thread_count">
+        <item quantity="one">%1$d reply</item>
+        <item quantity="other">%1$d replies</item>
+    </plurals>
+    <string name="reply_thread_retry">Retry</string>
+    <string name="reply_thread_level">Reply level %1$d</string>
+    <string name="reply_thread_opened_level">Opened message, reply level %1$d</string>
     <string name="reply_thread_error">Could not load the complete reply thread.</string>
     <string name="reply_thread_loading">Loading reply thread…</string>
     <string name="reply_thread_missing_parent">Original message unavailable</string>

@@ -100,11 +100,16 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -140,8 +145,8 @@ import shire.res.generated.resources.toast_attachment_download_path_success
 import shire.res.generated.resources.toast_attachment_download_success
 import java.util.IdentityHashMap
 
-private const val INITIAL_FORWARD_PAGES = 5
-private const val MORE_FORWARD_PAGES = 5
+// RustTimeline requests 50 events per page. Further batches require a user action.
+internal const val REPLY_FORWARD_PAGES = 100
 
 enum class ReplyPlaceholderReason {
     MISSING,
@@ -228,8 +233,11 @@ private sealed interface ResolvedAncestor {
 private class ReplyTimelineSource(
     val timeline: Timeline,
     val isLive: Boolean,
+    val liveTail: Timeline? = null,
     private val owned: Boolean,
 ) : AutoCloseable {
+    val ready = CompletableDeferred<Unit>()
+
     override fun close() {
         if (owned) {
             timeline.close()
@@ -242,14 +250,25 @@ private data class AncestorLoadState(
     val initialChecked: Boolean = false,
 )
 
-/**
- * Emits whether any event currently loaded in this conversation's timeline is a plain reply to [eventId].
- * Uses `distinctUntilChanged` so individual message rows only recompose if their reply status changes.
- */
-fun ConversationViewModel.hasKnownRepliesFlow(eventId: EventId): Flow<Boolean> =
-    timelineItemsState.map { state ->
-        state?.repliedToEventIds?.contains(eventId) == true
-    }.distinctUntilChanged()
+internal suspend fun scanReplyPages(
+    maxSteps: Int,
+    status: StateFlow<Timeline.PaginationStatus>,
+    nextPage: suspend () -> Boolean,
+) {
+    repeat(maxSteps) {
+        currentCoroutineContext().ensureActive()
+        if (!status.first { !it.isPaginating }.hasMoreToLoad || nextPage()) return
+        yield()
+    }
+}
+
+private fun EventTimelineItem.replyParent(): EventId? {
+    val mapped = inReplyTo()?.eventId
+    if (mapped != null && threadInfo() == null) return mapped
+    val raw = parseRawEventMeta(tryOrNull { timelineItemDebugInfoProvider().originalJson })
+    if (raw?.isThreadFallback == true) return null
+    return mapped ?: raw?.inReplyToEventId?.let(::EventId)
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReplyThreadViewModel(
@@ -365,7 +384,7 @@ class ReplyThreadViewModel(
                 log.w(it) { "Failed to create focused timeline for $focusEventId; falling back to live timeline" }
             }.getOrNull()
             if (focused != null) {
-                ReplyTimelineSource(focused, isLive = false, owned = true)
+                ReplyTimelineSource(focused, isLive = false, liveTail = room.liveTimeline, owned = true)
             } else {
                 ReplyTimelineSource(room.liveTimeline, isLive = true, owned = false)
             }
@@ -375,9 +394,17 @@ class ReplyThreadViewModel(
     }.flowClosable().stateIn(loadingScope, SharingStarted.Eagerly, null)
 
     private val rawTimelineItems: StateFlow<List<MatrixTimelineItem>?> = timelineSource.flatMapLatest { source ->
-        source?.timeline?.timelineItems?.onEach { items ->
+        source ?: return@flatMapLatest flowOf(null)
+        val focused = source.timeline.timelineItems
+        val tail = source.liveTail
+        // Show recent replies immediately, even while filling the gap to the focus.
+        val events = if (tail == null) focused else combine(
+            focused, tail.timelineItems.onStart { emit(emptyList()) },
+        ) { context, recent -> context + recent }
+        events.conflate().onEach { items ->
+            source.ready.complete(Unit)
             loadStateHolder.set(LoadCheckPoint.TimelineItems, items.asCheckpointLoadedOrPending(), items.size.toString())
-        } ?: flowOf(null)
+        }.flowOn(Dispatchers.Default)
     }.stateIn(loadingScope, SharingStarted.Eagerly, null)
 
     private val forwardPaginationStatus: StateFlow<Timeline.PaginationStatus?> = timelineSource.flatMapLatest { source ->
@@ -385,29 +412,29 @@ class ReplyThreadViewModel(
     }.stateIn(loadingScope, SharingStarted.Eagerly, null)
 
     private val resolvedAncestors = MutableStateFlow<Map<EventId, ResolvedAncestor>>(emptyMap())
-    private val timelineParentOverrides = MutableStateFlow<Map<EventId, EventId?>>(emptyMap())
     private val ancestorLoadState = MutableStateFlow(AncestorLoadState())
     private val ancestorRetryTrigger = MutableStateFlow(0)
     private val isLoadingMoreReplies = MutableStateFlow(false)
 
     // Only accessed inside the single state combine collector.
-    private var metadataCache = IdentityHashMap<MatrixTimelineItem, MessageMetadata?>()
+    private var parentCache = IdentityHashMap<MatrixTimelineItem, EventId?>()
+    private var metadataCache = IdentityHashMap<MatrixTimelineItem, MessageMetadata>()
 
     val state: StateFlow<ReplyThreadState?> = combine(
         rawTimelineItems,
         resolvedAncestors,
-        timelineParentOverrides,
         ancestorLoadState,
         isLoadingMoreReplies,
         timelineSource,
         forwardPaginationStatus,
-    ) { timelineItems, ancestors, parentOverrides, ancestorLoad, loadingReplies, source, forwardStatus ->
+    ) { timelineItems, ancestors, ancestorLoad, loadingReplies, source, forwardStatus ->
         if (timelineItems == null && ancestors.isEmpty()) {
             return@combine null
         }
 
-        val nextCache = IdentityHashMap<MatrixTimelineItem, MessageMetadata?>()
-        val timelineEventsById = HashMap<EventId, Pair<EventTimelineItem, MessageMetadata?>>()
+        val nextCache = IdentityHashMap<MatrixTimelineItem, MessageMetadata>()
+        val nextParents = IdentityHashMap<MatrixTimelineItem, EventId?>()
+        val timelineEventsById = HashMap<EventId, MatrixTimelineItem.Event>()
         val nodes = LinkedHashMap<String, ReplyTreeInput>()
 
         for ((id, ancestor) in ancestors) {
@@ -422,25 +449,18 @@ class ReplyThreadViewModel(
         timelineItems.orEmpty().forEachIndexed { index, item ->
             val evItem = item as? MatrixTimelineItem.Event ?: return@forEachIndexed
             val eventId = evItem.eventId ?: return@forEachIndexed
-            val metadata = if (metadataCache.containsKey(item)) {
-                metadataCache[item]
-            } else {
-                evItem.event.content.messageMetadata(
-                    MessageFormatDefaults.parser,
-                    MessageFormatDefaults.parseStyle,
-                )
-            }
-            nextCache[item] = metadata
-            timelineEventsById[eventId] = evItem.event to metadata
-            val parentId = evItem.event.inReplyTo()?.eventId ?: parentOverrides[eventId]
+            if (index % 128 == 0) currentCoroutineContext().ensureActive()
+            val parentId = if (parentCache.containsKey(item)) parentCache[item] else evItem.event.replyParent()
+            nextParents[item] = parentId
+            timelineEventsById[eventId] = evItem
             nodes[eventId.value] = ReplyTreeInput(
                 eventId = eventId.value,
-                parentId = parentId?.value,
+                parentId = parentId?.value ?: nodes[eventId.value]?.parentId,
                 timestamp = evItem.event.timestamp,
                 timelineOrder = index,
             )
         }
-        metadataCache = nextCache
+        parentCache = nextParents
 
         val rows = buildReplyThreadTree(focusEventId.value, nodes)
         val rendered = rows.map { row ->
@@ -451,8 +471,11 @@ class ReplyThreadViewModel(
                     eventId = id,
                     depth = row.depth,
                     isFocus = row.isFocus,
-                    event = live.first,
-                    messageMetadata = live.second,
+                    event = live.event,
+                    messageMetadata = (metadataCache[live] ?: live.event.content.messageMetadata(
+                        MessageFormatDefaults.parser,
+                        MessageFormatDefaults.parseStyle,
+                    )).also { nextCache[live] = it },
                 )
                 else -> when (val ancestor = ancestors[id]) {
                     is ResolvedAncestor.Loaded -> ReplyThreadItem.FetchedEvent(
@@ -487,6 +510,7 @@ class ReplyThreadViewModel(
             }
         }.toImmutableList()
 
+        metadataCache = nextCache
         val hasUnresolvedMissingAncestor = !ancestorLoad.initialChecked &&
             rows.any { it.isMissing && EventId(it.eventId) !in ancestors }
         val isLive = source?.isLive == true
@@ -542,7 +566,7 @@ class ReplyThreadViewModel(
         loadingScope.launch(Dispatchers.IO) {
             timelineSource.collectLatest { source ->
                 if (source != null && !source.isLive) {
-                    paginateForwardSteps(source.timeline, INITIAL_FORWARD_PAGES)
+                    paginateForwardSteps(source, REPLY_FORWARD_PAGES)
                 }
             }
         }
@@ -563,6 +587,12 @@ class ReplyThreadViewModel(
         }
     }
 
+    fun retryLoading() {
+        _loadFailed.value = false
+        retryAncestors()
+        loadMoreReplies()
+    }
+
     fun retryAncestors() {
         ancestorRetryTrigger.update { it + 1 }
     }
@@ -571,25 +601,24 @@ class ReplyThreadViewModel(
         val source = timelineSource.value ?: return
         if (source.isLive || isLoadingMoreReplies.value) return
         loadingScope.launch(Dispatchers.IO) {
-            paginateForwardSteps(source.timeline, MORE_FORWARD_PAGES)
+            paginateForwardSteps(source, REPLY_FORWARD_PAGES)
         }
     }
 
-    private suspend fun paginateForwardSteps(timeline: Timeline, maxSteps: Int) {
+    private suspend fun paginateForwardSteps(source: ReplyTimelineSource, maxSteps: Int) {
         if (!isLoadingMoreReplies.compareAndSet(false, true)) return
         try {
-            var step = 0
-            while (step < maxSteps) {
-                if (!timeline.forwardPaginationStatus.value.hasMoreToLoad) break
-                val reachedEnd = timeline.paginate(Timeline.PaginationDirection.FORWARDS)
+            source.ready.await()
+            val timeline = source.timeline
+            scanReplyPages(maxSteps, timeline.forwardPaginationStatus) {
+                if (timelineSource.value !== source) return@scanReplyPages true
+                timeline.paginate(Timeline.PaginationDirection.FORWARDS)
                     .onFailure {
                         if (it is CancellationException) throw it
                         _loadFailed.value = true
-                        log.w(it) { "Forward pagination stopped at step $step" }
+                        log.w(it) { "Forward pagination interrupted; more replies may exist" }
                     }
-                    .getOrNull() ?: break
-                step++
-                if (reachedEnd) break
+                    .getOrNull() ?: true
             }
         } finally {
             isLoadingMoreReplies.value = false
@@ -617,19 +646,7 @@ class ReplyThreadViewModel(
 
                 val liveEvent = byId[currentId]
                 if (liveEvent != null) {
-                    val directParent = liveEvent.inReplyTo()?.eventId
-                    val parentId = if (directParent != null) {
-                        directParent
-                    } else if (currentId in timelineParentOverrides.value) {
-                        timelineParentOverrides.value[currentId]
-                    } else {
-                        val parsed = parseInReplyToEventId(
-                            tryOrNull { liveEvent.timelineItemDebugInfoProvider().originalJson }
-                        )?.let(::EventId)
-                        timelineParentOverrides.update { it + (currentId to parsed) }
-                        parsed
-                    }
-                    currentId = parentId
+                    currentId = liveEvent.replyParent()
                     steps++
                     continue
                 }
@@ -706,7 +723,7 @@ class ReplyThreadViewModel(
                         senderProfile = details.senderProfile,
                         timestamp = rawMeta?.timestamp,
                         isOwn = details.senderId.value == sessionId.value,
-                        parentId = contentParentId ?: rawParentId,
+                        parentId = if (rawMeta?.isThreadFallback == true) null else contentParentId ?: rawParentId,
                         rawJson = rawJson,
                     )
                 }
@@ -714,6 +731,7 @@ class ReplyThreadViewModel(
         }
 
         if (rawMeta == null && !isEventNotFoundError(rawResult.exceptionOrNull(), (details as? InReplyTo.Error)?.message)) {
+            _loadFailed.value = true
             return null
         }
 

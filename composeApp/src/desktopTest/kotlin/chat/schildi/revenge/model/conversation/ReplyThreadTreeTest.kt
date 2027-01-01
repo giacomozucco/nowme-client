@@ -2,6 +2,12 @@ package chat.schildi.revenge.model.conversation
 
 import io.element.android.libraries.matrix.api.exception.ClientException
 import io.element.android.libraries.matrix.api.exception.ErrorKind
+import io.element.android.libraries.matrix.api.timeline.Timeline
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -10,6 +16,65 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ReplyThreadTreeTest {
+    private val idle = Timeline.PaginationStatus(isPaginating = false, hasMoreToLoad = true)
+
+    @Test
+    fun busyTimelineWaitsAndStopsIfOtherRequestReachedEnd() = runBlocking {
+        val status = MutableStateFlow(idle.copy(isPaginating = true))
+        val scan = launch { scanReplyPages(1, status) { error("Already at end") } }
+        yield()
+        assertTrue(scan.isActive)
+        status.value = idle.copy(hasMoreToLoad = false)
+        scan.join()
+    }
+
+
+    @Test
+    fun forwardScanContinuesBeyondFivePagesAndResumesAtLimit() = runBlocking {
+        var pages = 0
+        scanReplyPages(REPLY_FORWARD_PAGES, MutableStateFlow(idle)) { ++pages == 115 }
+        assertEquals(100, pages)
+        scanReplyPages(REPLY_FORWARD_PAGES, MutableStateFlow(idle)) { ++pages == 115 }
+        assertEquals(115, pages)
+    }
+
+    @Test
+    fun cancellationStopsBeforeNextPage() = runBlocking {
+        var pages = 0
+        launch {
+            scanReplyPages(REPLY_FORWARD_PAGES, MutableStateFlow(idle)) {
+                pages++
+                cancel()
+                false
+            }
+        }.join()
+        assertEquals(1, pages)
+    }
+
+    @Test
+    fun explicitThreadReplyButNotFallbackLinksToParent() {
+        fun raw(fallback: Boolean) = """
+            {"content":{"m.relates_to":{"rel_type":"m.thread","event_id":"root",
+            "is_falling_back":$fallback,"m.in_reply_to":{"event_id":"parent"}}}}
+        """
+        assertNull(parseInReplyToEventId(raw(true)))
+        assertEquals("parent", parseInReplyToEventId(raw(false)))
+    }
+
+    @Test
+    fun recentGrandchildJoinsWhenIntermediatePageArrives() {
+        val nodes = listOf(
+            ReplyTreeInput("focus", "root", 1L),
+            ReplyTreeInput("root", null, 0L),
+            ReplyTreeInput("sibling", "root", 2L),
+            ReplyTreeInput("recent", "middle", 4L),
+        ).associateBy { it.eventId }.toMutableMap()
+        fun ids(focus: String) = buildReplyThreadTree(focus, nodes).map { it.eventId }
+        assertEquals(listOf("root", "focus"), ids("focus"))
+        nodes["middle"] = ReplyTreeInput("middle", "focus", 3L)
+        assertEquals(listOf("root", "focus", "middle", "recent"), ids("focus"))
+        assertEquals(listOf("root", "focus", "middle", "recent", "sibling"), ids("root"))
+    }
 
     @Test
     fun plainHtmlReplyToBotReplyInUnencryptedRoom() {
