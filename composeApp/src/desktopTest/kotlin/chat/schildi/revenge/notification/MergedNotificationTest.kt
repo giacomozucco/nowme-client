@@ -15,6 +15,14 @@ class MergedNotificationTest {
     }
 
     @Test
+    fun tellsChatsOnTheSameNetworkApart() {
+        val networks = listOf("WhatsApp", "Signal", "WhatsApp")
+        assertEquals(listOf("WhatsApp · Anna", "Signal", "WhatsApp · Anna B"), distinctNetworkLabels(networks, listOf("Anna", "Anna", "Anna B")))
+        assertEquals(listOf("WhatsApp 1", "Signal", "WhatsApp 2"), distinctNetworkLabels(networks, listOf("Anna", "Anna", "Anna")))
+        assertEquals(listOf("WhatsApp 1", "Signal", "WhatsApp 2"), distinctNetworkLabels(networks, listOf("Anna", "Anna", null)))
+    }
+
+    @Test
     fun dismissesOnlyWhenSyncCaughtUpAndAllUnreadZero() {
         assertTrue(
             shouldDismissNotificationForRoom(

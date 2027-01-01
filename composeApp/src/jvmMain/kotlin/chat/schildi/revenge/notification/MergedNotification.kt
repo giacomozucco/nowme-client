@@ -23,6 +23,18 @@ internal fun RoomInfo.networkLabel(matrixLabel: String): String =
         it.displayName?.takeIf(String::isNotBlank) ?: it.id?.takeIf(String::isNotBlank)
     } ?: matrixLabel
 
+/** Two chats of a person on the same network are told apart by chat name, or by number if the names are missing or equal. */
+internal fun distinctNetworkLabels(networks: List<String>, chatNames: List<String?>): List<String> =
+    networks.mapIndexed { index, network ->
+        val same = networks.indices.filter { networks[it] == network }
+        val names = same.map { chatNames[it]?.takeIf(String::isNotBlank) }
+        when {
+            same.size == 1 -> network
+            null !in names && names.distinct().size == names.size -> "$network · ${chatNames[index]}"
+            else -> "$network ${same.indexOf(index) + 1}"
+        }
+    }
+
 internal fun formatPersonWithNetwork(personName: String, network: String?): String =
     if (network.isNullOrBlank()) personName else "$personName ($network)"
 

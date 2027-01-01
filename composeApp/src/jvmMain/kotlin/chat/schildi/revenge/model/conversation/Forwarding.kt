@@ -6,6 +6,7 @@ import chat.schildi.revenge.model.ScopedRoomKey
 import chat.schildi.revenge.model.ScopedRoomSummary
 import chat.schildi.revenge.model.groupByPerson
 import chat.schildi.revenge.notification.formatPersonWithNetwork
+import chat.schildi.revenge.notification.distinctNetworkLabels
 import chat.schildi.revenge.notification.networkLabel
 import chat.schildi.matrixsdk.ScTimelineFilterSettings
 import io.element.android.libraries.matrix.api.core.EventId
@@ -88,9 +89,12 @@ internal fun List<ScopedRoomSummary>.forwardEntries(
             val primaryInfo = person.primary.summary.info
             val personName = primaryInfo.privateRoomName ?: primaryInfo.name ?: person.primary.summary.roomId.value
             val personAvatar = primaryInfo.avatarUrl ?: primaryInfo.heroes.singleOrNull()?.avatarUrl
-            val choices = person.chats.mapNotNull { chat ->
+            val networks = distinctNetworkLabels(
+                person.chats.map { it.summary.info.networkLabel(matrixLabel) },
+                person.chats.map { it.summary.info.name },
+            )
+            val choices = person.chats.zip(networks).mapNotNull { (chat, network) ->
                 val raw = chat.forwardTarget() ?: return@mapNotNull null
-                val network = chat.summary.info.networkLabel(matrixLabel)
                 ForwardChoice(
                     target = raw.copy(name = formatPersonWithNetwork(personName, network), avatar = personAvatar),
                     network = network,
