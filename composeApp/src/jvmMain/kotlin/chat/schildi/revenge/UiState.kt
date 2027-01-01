@@ -230,9 +230,9 @@ object UiState {
                 Destination.Inbox
             }
             clearSplashScreen(destination)
-            _initialClientRestoreComplete.value = true
         }
         emit(sessions.associateBy { it.sessionId }.toPersistentHashMap())
+        _initialClientRestoreComplete.value = true
     }.stateIn(scope, SharingStarted.Eagerly, persistentHashMapOf())
 
     val combinedSessions: CombinedSessions = matrixClients.map {

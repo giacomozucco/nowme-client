@@ -8,6 +8,10 @@
     <string name="pinned_messages">Pinned messages</string>
     <string name="room_details_title">Room details</string>
     <string name="threads_title">Threads</string>
+    <string name="show_technical_members">Show technical members (%1$d)</string>
+    <string name="technical_members_description">These accounts connect this chat to another network. They pass messages back and forth and are not people in the conversation.</string>
+    <string name="inbox_still_loading">Still loading your chats. Check your connection.</string>
+    <string name="loading_progress_label">Loading</string>
     <string name="room_members_title_loading">Loading room members</string>
     <plurals name="room_members_title_loaded">
         <item quantity="one">%1$s members</item>

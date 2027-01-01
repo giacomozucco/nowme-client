@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.semantics.*
 import chat.schildi.revenge.preferences.value
 import chat.schildi.revenge.model.mediaShape
 import kotlinx.coroutines.sync.withPermit
@@ -335,7 +334,7 @@ internal fun transcriptAction(single: Boolean, availableOrPending: Boolean, conf
 }
 
 @Composable
-internal fun TranscribeButton(session: SessionId, items: List<EventTimelineItem>) {
+internal fun transcribeAction(session: SessionId, items: List<EventTimelineItem>): (() -> Unit)? {
     val endpoint = voiceServer(session.value)
     val voices = items.mapNotNull { item ->
         val key = Key(session, item.eventId?.value ?: return@mapNotNull null)
@@ -345,23 +344,19 @@ internal fun TranscribeButton(session: SessionId, items: List<EventTimelineItem>
             return@mapNotNull null
         key to voice
     }
-    if (voices.isEmpty()) return
-    val label = stringResource(Res.string.voice_transcribe)
-    androidx.compose.material3.IconButton(
-        modifier = Modifier.semantics { contentDescription = label },
-        onClick = {
-            for ((key, voice) in voices) {
-                val state = transcripts[key]
-                when (transcriptAction(items.size == 1, state is State.Done || state == State.Loading, endpoint.isNotEmpty())) {
-                    TranscriptAction.TOGGLE -> transcripts.hidden[key] = transcripts.hidden[key] != true
-                    TranscriptAction.SHOW -> transcripts.hidden.remove(key)
-                    TranscriptAction.START -> {
-                        transcripts.hidden.remove(key)
-                        start(key, Request("$endpoint/trascrivi", voice))
-                    }
-                    null -> Unit
+    if (voices.isEmpty()) return null
+    return {
+        for ((key, voice) in voices) {
+            val state = transcripts[key]
+            when (transcriptAction(items.size == 1, state is State.Done || state == State.Loading, endpoint.isNotEmpty())) {
+                TranscriptAction.TOGGLE -> transcripts.hidden[key] = transcripts.hidden[key] != true
+                TranscriptAction.SHOW -> transcripts.hidden.remove(key)
+                TranscriptAction.START -> {
+                    transcripts.hidden.remove(key)
+                    start(key, Request("$endpoint/trascrivi", voice))
                 }
+                null -> Unit
             }
-        },
-    ) { Text("Aa") }
+        }
+    }
 }

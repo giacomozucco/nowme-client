@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model.conversation
 
+import chat.schildi.revenge.model.userlist.isTechnical
 import chat.schildi.revenge.matrix.uploadError
 
 import shire.res.generated.resources.action_send_anyway
@@ -123,6 +124,9 @@ import chat.schildi.revenge.preferences.RevengePrefs
 import chat.schildi.revenge.toDestination
 import chat.schildi.revenge.toPrettyJson
 import chat.schildi.revenge.util.ScJson
+import chat.schildi.revenge.model.emojiHistoryRevision
+import chat.schildi.revenge.model.recordReaction
+import chat.schildi.revenge.model.useReactionHistory
 import chat.schildi.revenge.util.combine
 import chat.schildi.revenge.util.filepicker.FilePicker
 import chat.schildi.revenge.util.flowClosable
@@ -232,7 +236,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
@@ -1066,8 +1069,8 @@ class ConversationViewModel(
     private val imagePackProvider = ImagePackProvider(sessionId, roomId, viewModelScope)
     val imagePacks = imagePackProvider.imagePacks.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    override val userIdInRoomSuggestions: Flow<List<UserIdSuggestion>> = roomMembers.map {
-        it.map {
+    override val userIdInRoomSuggestions: Flow<List<UserIdSuggestion>> = combine(roomMembers, roomInfo) { members, info ->
+        members.filterNot { it.userId.isTechnical(it, info?.bridgeState.orEmpty()) }.map {
             UserIdSuggestion(it.userId, it.displayName, it.membership)
         }
     }
@@ -1182,8 +1185,7 @@ class ConversationViewModel(
         Boolean::and,
     ).stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
-    // May consider to update these more live at some point... if we care
-    private val recentEmojis = clientFlow.mapLatest { client ->
+    internal val recentEmojis = clientFlow.combine(emojiHistoryRevision) { client, _ ->
         client?.getRecentEmojiUsages()
             ?.onFailure { log.w("Failed to load recent emojis", it) }
             ?.getOrNull()
@@ -1444,7 +1446,9 @@ class ConversationViewModel(
                                 relevantTimeline.toggleReaction(
                                     emoji = draft.fullBodyCustomEmote?.image?.uri ?: text.body,
                                     eventOrTransactionId = relatesToEventId.toEventOrTransactionId(),
-                                )
+                                ).onSuccess { added ->
+                                    if (added && draft.fullBodyCustomEmote == null) clientFlow.value?.recordReaction(text.body)
+                                }
                             } else {
                                 null
                             }
@@ -1812,10 +1816,11 @@ class ConversationViewModel(
                 textAfter = if (shouldAppendSpace) " " else "",
             )
         }
-        if (suggestion is ComposerEmojiSuggestion) {
+        if (suggestion is ComposerEmojiSuggestion && (!useReactionHistory || draft.type != DraftType.REACTION)) {
             clientFlow.value?.let { client ->
                 client.sessionCoroutineScope.launch {
                     client.addRecentEmoji(suggestion.value)
+                        .onSuccess { if (useReactionHistory) emojiHistoryRevision.update { it + 1 } }
                         .onFailure { log.w("Failed to record recent emoji", it) }
                 }
             }
@@ -3336,7 +3341,9 @@ class ConversationViewModel(
                             "toggleReaction",
                             notifyProcessing = true,
                         ) {
-                            timeline.toggleReaction(reaction, eventOrTransactionId)
+                            timeline.toggleReaction(reaction, eventOrTransactionId).onSuccess { added ->
+                                if (added) clientFlow.value?.recordReaction(reaction)
+                            }
                             ActionResult.Success()
                         }
                     }
@@ -3356,7 +3363,9 @@ class ConversationViewModel(
                             "toggleReaction",
                             notifyProcessing = true,
                         ) {
-                            timeline.toggleReaction(reactionToToggle.key, eventOrTransactionId)
+                            timeline.toggleReaction(reactionToToggle.key, eventOrTransactionId).onSuccess { added ->
+                                if (added) clientFlow.value?.recordReaction(reactionToToggle.key)
+                            }
                             ActionResult.Success()
                         }
                     }
@@ -3626,7 +3635,9 @@ class ConversationViewModel(
             ?: activeTimeline.value
             ?: return false
         viewModelScope.launch(Dispatchers.IO) {
-            timeline.toggleReaction(emoji, eventOrTransactionId)
+            timeline.toggleReaction(emoji, eventOrTransactionId).onSuccess { added ->
+                if (added) clientFlow.value?.recordReaction(emoji)
+            }
         }
         return true
     }

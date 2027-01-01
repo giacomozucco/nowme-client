@@ -1,6 +1,13 @@
 package chat.schildi.revenge.compose.destination.inbox
 
 import shire.res.generated.resources.snooze_until
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.sp
+import chat.schildi.revenge.notification.networkLabel
+import shire.res.generated.resources.merged_network_matrix
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -100,6 +107,9 @@ import shire.res.generated.resources.message_placeholder_tombstone
 import shire.res.generated.resources.room_type_space
 import kotlin.math.max
 
+internal fun mergedBadgeDescription(networks: List<String>) =
+    "${networks.first()}, merged with ${networks.drop(1).joinToString()}"
+
 @Composable
 fun InboxRow(
     viewModel: InboxViewModel,
@@ -187,28 +197,47 @@ fun InboxRow(
                             displayName = primary.info.name ?: "",
                             fallbackColorSource = bridgeProtocol?.avatarUrl?.let(::MediaSource),
                         )
-                        user?.avatarUrl?.takeIf { needsAccountDisambiguation }?.let { userAvatar ->
-                            AvatarImage(
-                                source = MediaSource(userAvatar),
-                                size = Dimens.Inbox.accountAvatar,
-                                shape = Dimens.ownAccountAvatarShape,
-                                displayName = user.displayName ?: user.userId.value,
-                                modifier = Modifier.align(Alignment.BottomStart),
-                            )
-                        }
-                        if (person.isMerged && iconsOnly) {
-                            Row(Modifier.align(Alignment.BottomEnd)) {
-                                person.chats.forEach { NetworkBadge(it) }
-                            }
-                        } else if (!person.isMerged) bridgeProtocol?.let { protocol ->
-                            protocol.avatarUrl?.let { bridgeAvatar ->
-                                AvatarImage(
-                                    source = MediaSource(bridgeAvatar),
+                        val protocol = room.summary.info.bridgeState.firstOrNull { it.protocol?.avatarUrl != null }?.protocol
+                        // Keep the logo anchored even when the count needs extra space on the start side.
+                        Row(
+                            Modifier.align(Alignment.BottomEnd).width(Dimens.Inbox.avatar)
+                                .wrapContentWidth(Alignment.End, unbounded = true)
+                                .sizeIn(minWidth = Dimens.Inbox.avatar),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            val account = user?.avatarUrl?.takeIf { needsAccountDisambiguation }
+                            Box {
+                                if (account != null && user != null) AvatarImage(
+                                    source = MediaSource(account),
                                     size = Dimens.Inbox.accountAvatar,
-                                    shape = CircleShape,
-                                    displayName = protocol.displayName ?: protocol.id ?: "",
-                                    modifier = Modifier.align(Alignment.BottomEnd),
+                                    shape = Dimens.ownAccountAvatarShape,
+                                    displayName = user.displayName ?: user.userId.value,
                                 )
+                            }
+                            val semantics = if (person.isMerged) {
+                                val matrix = stringResource(Res.string.merged_network_matrix)
+                                val description = mergedBadgeDescription(person.chats.map { it.summary.info.networkLabel(matrix) })
+                                Modifier.clearAndSetSemantics { contentDescription = description }
+                            } else Modifier
+                            Row(semantics, verticalAlignment = Alignment.Bottom) {
+                                if (person.isMerged) Text(
+                                    "+${person.chats.size - 1}",
+                                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                                        .heightIn(min = 16.dp).padding(horizontal = 2.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    maxLines = 1,
+                                )
+                                protocol?.avatarUrl?.let { bridgeAvatar ->
+                                    AvatarImage(
+                                        source = MediaSource(bridgeAvatar),
+                                        size = Dimens.Inbox.accountAvatar,
+                                        shape = CircleShape,
+                                        displayName = protocol.displayName ?: protocol.id ?: "",
+                                    )
+                                }
                             }
                         }
                         if (iconsOnly) {
@@ -234,7 +263,6 @@ fun InboxRow(
                                     date.format(java.util.Date(deadline))), style = MaterialTheme.typography.labelSmall)
                             }
                             Row(modifier = Modifier.fillMaxWidth()) {
-                                if (person.isMerged) NetworkBadge(room)
                                 ScLastMessageAndIndicatorRow(viewModel, person, draftPreview)
                             }
                         }
@@ -336,7 +364,6 @@ private fun RowScope.ScNameAndTimestampRow(
                 }
             }
         }
-        if (person.isMerged) person.chats.forEach { NetworkBadge(it) }
         // Low prio
         if (person.archived && ScPrefs.BURY_LOW_PRIORITY.value()) {
             Icon(

@@ -101,7 +101,8 @@ class RoomListDataSource(
             // If we cache previous built scoped summaries, we can decrease memory allocations significantly.
             // Can e.g. observe memory consumption via `visualvm` while getting spammed in a single room
             var cachedSummaries = emptyMap<RoomId, ScopedRoomSummary>()
-            input.client.roomListService.allRooms.summaries.map { summaries ->
+            val source = input.client.roomListService.allRooms.summaries
+            source.map { summaries ->
                 summaries.map { summary ->
                     val previous = cachedSummaries[summary.roomId]
                     if (previous?.summary === summary) {
@@ -128,6 +129,9 @@ class RoomListDataSource(
                 }.also { scopedSummaries ->
                     cachedSummaries = scopedSummaries.associateBy { it.summary.roomId }
                 }
+            }.onStart {
+                // Let other accounts appear while this one awaits its first update.
+                if (source.replayCache.isEmpty()) emit(emptyList())
             }.distinctUntilChanged()
         },
         onUpdatedInput = { it, settings ->

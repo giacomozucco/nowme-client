@@ -49,6 +49,7 @@ import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.room.RoomNotificationSettings
+import io.element.android.libraries.matrix.api.roomlist.RoomList
 import io.element.android.libraries.matrix.api.roomlist.RoomListService
 import io.element.android.libraries.matrix.api.roomlist.RoomSummary
 import io.element.android.libraries.matrix.api.sync.SyncState
@@ -206,7 +207,16 @@ internal fun PersonChats.chatToOpen(matching: Set<ScopedRoomId>?) =
 internal fun PersonChats.newestDraft(drafts: Map<ScopedRoomId, PersistedDraft>) =
     chats.filter { it.draftPreview != null }.maxByOrNull { drafts[it.key]?.updatedAt ?: 0L }?.draftPreview
 
+internal enum class InboxDisplay { Loading, Empty, Content }
+
+internal fun inboxDisplay(hasChats: Boolean, restored: Boolean, listsReady: Boolean) = when {
+    hasChats -> InboxDisplay.Content
+    !restored || !listsReady -> InboxDisplay.Loading
+    else -> InboxDisplay.Empty
+}
+
 data class RoomListState(
+    val listsReady: Boolean,
     val importantCount: Int = 0,
     val rooms: ImmutableList<PersonChats>,
     val matching: Set<ScopedRoomId>? = null,
@@ -261,22 +271,40 @@ class InboxViewModel(
         )
     )
 
-    /**
-     * All rooms for the current account selection, merged together with appropriate sort order.
-     */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val allRooms = combine(
+    private val loadedLists: Flow<List<SessionId>?> = UiState.initialClientRestoreComplete.flatMapLatest { restored ->
+        if (restored) UiState.matrixClients else flowOf(null)
+    }.flatMapLatest { clients ->
+        if (clients == null) return@flatMapLatest flowOf(null)
+        if (clients.isEmpty()) return@flatMapLatest flowOf(emptyList<SessionId>())
+        combine(clients.values.map { client ->
+            val service = client.roomListService
+            combine(service.allRooms.loadingState, service.state) { loading, _ ->
+                val count = (loading as? RoomList.LoadingState.Loaded)?.numberOfRooms
+                client.sessionId to count?.takeIf { it > 0 || service.isInitialSyncDone }
+            }
+        }) { states ->
+            // LoadingState can arrive before the first batch of summaries.
+            if (states.any { it.second == null }) null
+            else states.filter { it.second != 0 }.map { it.first }
+        }
+    }
+
+    private val roomsWithStatus = combine(
         roomListDataSource.allRooms,
         settings,
-    ) { rooms, settings ->
+        loadedLists,
+    ) { rooms, settings, loaded ->
         rooms.filter { room ->
             when {
                 settings.selectedAccounts.isNotEmpty() -> room.sessionId in settings.selectedAccounts
                 room.sessionId in settings.hiddenAccounts -> false
                 else -> true
             }
-        }
+        } to (loaded != null && loaded.all { id -> rooms.any { it.sessionId == id } })
     }.flowOn(Dispatchers.Default)
+
+    val allRooms = roomsWithStatus.map { it.first }
 
     private val initialSpaces = spaceListDataSource.allSpacesHierarchical.replayCache.lastOrNull()
         ?.filterByAccounts(hiddenAccounts.value, selectedAccounts.value)
@@ -348,14 +376,15 @@ class InboxViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, Snoozes(emptyMap(), 0))
 
     val filteredRooms = combine(
-        combine(allRooms, snoozes, MergedChats.state) { rooms, state, people -> Triple(rooms, state, people) },
+        combine(roomsWithStatus, snoozes, MergedChats.state) { rooms, state, people -> Triple(rooms, state, people) },
         combine(searchTerm, inboxView, scPreferencesStore.combinedSettingFlow {
             ScPrefs.CLIENT_GENERATED_UNREAD_COUNTS.safeLookup(it)
         }) { term, view, clientCounts -> Triple(term, view, clientCounts) },
         selectedSpace,
         UiState.sessionIdOrder,
         seenInvitesStore.seenInvites(),
-    ) { (rooms, state, people), filters, selectedSpace, sessionIdOrder, seenRoomInvites ->
+    ) { (snapshot, state, people), filters, selectedSpace, sessionIdOrder, seenRoomInvites ->
+        val (rooms, listsReady) = snapshot
         val (searchTerm, view, clientCounts) = filters
         val matching = if (searchTerm.isNullOrBlank()) {
             selectedSpace?.applyFilter(rooms, seenRoomInvites)?.mapTo(hashSetOf()) { it.key }
@@ -371,6 +400,7 @@ class InboxViewModel(
                 InboxView.Archived -> rows.filter { it.archived }
             }
             RoomListState(
+                listsReady = listsReady,
                 importantCount = important.size,
                 rooms = visible.toPersistentList(),
                 matching = matching,
@@ -388,6 +418,7 @@ class InboxViewModel(
                     { sessionIdOrder[it.first.latest.sessionId.value] ?: Int.MAX_VALUE },
                 )).map { it.first }
             RoomListState(
+                listsReady = listsReady,
                 importantCount = important.size,
                 rooms = searchedRooms.toPersistentList(),
                 searchTerm = searchTerm,

@@ -1,6 +1,16 @@
 package chat.schildi.revenge.compose.destination.conversation.userlist
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import chat.schildi.revenge.Dimens
+import chat.schildi.revenge.actions.InteractionAction
+import chat.schildi.revenge.actions.actionProvider
+import chat.schildi.revenge.compose.focus.keyFocusable
+import shire.res.generated.resources.show_technical_members
+import shire.res.generated.resources.technical_members_description
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -69,7 +79,11 @@ fun RoomMembersScreen(
         ).fillMaxSize(),
     ) {
         val membersState = viewModel.entries.collectAsState(null).value
-        val members = membersState?.items
+        val members = membersState?.people
+        val technical = membersState?.technical.orEmpty()
+        val expanded = remember(destination, membersState?.searchTerm, members.isNullOrEmpty()) {
+            mutableStateOf(!membersState?.searchTerm.isNullOrEmpty() && members.isNullOrEmpty())
+        }
         Column(contentModifier.fillMaxSize()) {
             ConversationDetailsTopNavigation(
                 if (members == null)
@@ -77,7 +91,7 @@ fun RoomMembersScreen(
                 else
                     pluralStringResource(Res.plurals.room_members_title_loaded, members.size, members.size)
             )
-            if (members.isNullOrEmpty()) {
+            if (members == null || (members.isEmpty() && technical.isEmpty())) {
                 EmptyListScreen(
                     title = Res.string.empty_screen_placeholder_room_members.toStringHolder(),
                     icon = rememberVectorPainter(Icons.Default.Groups),
@@ -104,6 +118,33 @@ fun RoomMembersScreen(
                             roomMember = roomMember,
                             viewModel = viewModel,
                         )
+                    }
+                    if (technical.isNotEmpty()) {
+                        item {
+                            Text(
+                                stringResource(Res.string.show_technical_members, technical.size),
+                                Modifier.fillMaxWidth().keyFocusable(
+                                    FocusRole.LIST_ITEM,
+                                    actionProvider = actionProvider(
+                                        primaryAction = InteractionAction.Invoke {
+                                            expanded.value = !expanded.value
+                                            true
+                                        },
+                                    ),
+                                ).padding(Dimens.windowPadding),
+                            )
+                        }
+                        if (expanded.value) {
+                            item {
+                                Text(
+                                    stringResource(Res.string.technical_members_description),
+                                    Modifier.padding(horizontal = Dimens.windowPadding),
+                                )
+                            }
+                            items(technical, key = { it.userId }) {
+                                RoomMemberRow(it, viewModel)
+                            }
+                        }
                     }
                 }
             }

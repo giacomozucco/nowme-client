@@ -29,3 +29,5 @@ actual fun platformOnMessageSent(
         Logger.withTag("AndroidMessageSent").w("Failed to report conversation shortcut usage for $shortcutId", it)
     }
 }
+
+internal actual val useReactionHistory: Boolean = true

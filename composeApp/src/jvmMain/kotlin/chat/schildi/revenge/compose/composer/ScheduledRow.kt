@@ -3,7 +3,11 @@ package chat.schildi.revenge.compose.composer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import chat.schildi.revenge.model.DraftType
 import chat.schildi.revenge.model.DraftValue
@@ -47,16 +51,42 @@ internal fun ScheduledRow(model: ConversationViewModel, draft: DraftValue) {
                     Text(Instant.ofEpochMilli(item.entry.time).atZone(ZoneId.systemDefault()).format(scheduleFormat))
                     if (item.entry.time <= now) Text(stringResource(Res.string.schedule_due))
                     Text(item.draft?.text ?: stringResource(Res.string.schedule_elsewhere))
-                    Row {
-                        if (item.draft != null) TextButton(enabled = !busy, onClick = {
+                    BoxWithConstraints {
+                        val compact = maxWidth < 248.dp * LocalDensity.current.fontScale
+                        var expanded by remember(item) { mutableStateOf(false) }
+                        val edit: () -> Unit = {
+                            expanded = false
                             list = false
                             controller.update(item, sendNow = false, edit = true)
-                        }) { Text(stringResource(Res.string.schedule_edit)) }
-                        TextButton(enabled = !busy, onClick = { controller.update(item, sendNow = true) }) {
-                            Text(stringResource(Res.string.schedule_now))
                         }
-                        TextButton(enabled = !busy, onClick = { controller.update(item, sendNow = false) }) {
-                            Text(stringResource(Res.string.snooze_cancel))
+                        val cancel: () -> Unit = {
+                            expanded = false
+                            controller.update(item, sendNow = false)
+                        }
+                        Row {
+                            if (!compact && item.draft != null) TextButton(enabled = !busy, onClick = edit) {
+                                Text(stringResource(Res.string.schedule_edit))
+                            }
+                            TextButton(enabled = !busy, onClick = { controller.update(item, sendNow = true) }) {
+                                Text(stringResource(Res.string.schedule_now))
+                            }
+                            if (compact) Box {
+                                IconButton(enabled = !busy, onClick = { expanded = true }) {
+                                    Icon(Icons.Default.MoreVert, stringResource(Res.string.selection_more))
+                                }
+                                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                                    if (item.draft != null) DropdownMenuItem(
+                                        text = { Text(stringResource(Res.string.schedule_edit)) },
+                                        enabled = !busy, onClick = edit,
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(Res.string.snooze_cancel)) },
+                                        enabled = !busy, onClick = cancel,
+                                    )
+                                }
+                            } else TextButton(enabled = !busy, onClick = cancel) {
+                                Text(stringResource(Res.string.snooze_cancel))
+                            }
                         }
                     }
                 }

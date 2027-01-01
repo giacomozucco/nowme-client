@@ -4,3 +4,5 @@ import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 
 expect fun platformOnMessageSent(sessionId: SessionId, roomId: RoomId)
+
+internal expect val useReactionHistory: Boolean

@@ -9,6 +9,8 @@ import chat.schildi.revenge.model.UserActionProvider
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.room.RoomInfo
+import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomMembershipState
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toPersistentList
@@ -18,7 +20,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 
 interface UserListItem {
@@ -81,9 +82,12 @@ abstract class AbstractUserListViewModel<T: UserListItem>: ViewModel(), SearchPr
         searchTerm.value = null
     }
 
-    fun userIdInRoomSuggestionsFlow(): Flow<List<UserIdSuggestion>> = allEntries.map {
-        it?.map {
-            UserIdSuggestion(it.userId, it.displayName, it.membership)
-        }.orEmpty()
+    protected fun userIdInRoomSuggestionsFlow(
+        roomInfo: Flow<RoomInfo?>,
+        profile: (T) -> RoomMember?,
+    ): Flow<List<UserIdSuggestion>> = combine(allEntries, roomInfo) { entries, info ->
+        entries.orEmpty().filterNot {
+            it.userId.isTechnical(profile(it), info?.bridgeState.orEmpty())
+        }.map { UserIdSuggestion(it.userId, it.displayName, it.membership) }
     }
 }

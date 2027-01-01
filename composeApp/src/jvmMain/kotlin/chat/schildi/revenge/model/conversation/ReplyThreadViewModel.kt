@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model.conversation
 
+import chat.schildi.revenge.model.userlist.isTechnical
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextRange
@@ -39,6 +40,7 @@ import chat.schildi.revenge.config.keybindings.Action
 import chat.schildi.revenge.config.keybindings.ActionArgumentPrimitive
 import chat.schildi.revenge.config.keybindings.KeyTrigger
 import chat.schildi.revenge.media.MediaDownloadRepo
+import chat.schildi.revenge.model.ComposerEmojiSuggestion
 import chat.schildi.revenge.model.ComposerSuggestion
 import chat.schildi.revenge.model.ComposerSuggestionsProvider
 import chat.schildi.revenge.model.ComposerSuggestionsState
@@ -63,6 +65,9 @@ import chat.schildi.revenge.model.toFormattedDraft
 import chat.schildi.revenge.preferences.RevengePrefs
 import chat.schildi.revenge.toPrettyJson
 import chat.schildi.revenge.util.ScJson
+import chat.schildi.revenge.model.emojiHistoryRevision
+import chat.schildi.revenge.model.recordReaction
+import chat.schildi.revenge.model.useReactionHistory
 import chat.schildi.revenge.util.combine
 import chat.schildi.revenge.util.flowClosable
 import chat.schildi.revenge.util.tryOrNull
@@ -411,13 +416,17 @@ class ReplyThreadViewModel(
     private val completions = ComposerSuggestionsProvider(
         queryFlow = composer.flatMapLatest { snapshotFlow { it.draft.snapshot() } },
         userIdSuggestionsProvider = object : UserIdSuggestionsProvider {
-            override val userIdInRoomSuggestions = roomMembersById.map { members ->
-                members.values.map { UserIdSuggestion(it.userId, it.displayName, it.membership) }
+            override val userIdInRoomSuggestions = combine(roomMembersById, roomInfo) { members, info ->
+                members.values.filterNot { it.userId.isTechnical(it, info?.bridgeState.orEmpty()) }.map {
+                    UserIdSuggestion(it.userId, it.displayName, it.membership)
+                }
             }
         },
         canPingRoomFlow = canPingRoom,
         imagePackFlow = flowOf(null),
-        recentEmojiFlow = flowOf(emptyList()),
+        recentEmojiFlow = if (useReactionHistory) clientFlow.combine(emojiHistoryRevision) { client, _ ->
+            client?.getRecentEmojiUsages()?.getOrNull().orEmpty()
+        } else flowOf(emptyList()),
     )
     val suggestions = completions.suggestionsState.stateIn(viewModelScope, SharingStarted.Eagerly, ComposerSuggestionsState())
 
@@ -435,6 +444,9 @@ class ReplyThreadViewModel(
                 replaced = TextRange(range.start, range.end),
                 visibleText = suggestion.value, entity = entity, textAfter = space,
             )
+        }
+        if (suggestion is ComposerEmojiSuggestion) {
+            clientFlow.value?.recordReaction(suggestion.value)
         }
     }
 
@@ -942,7 +954,9 @@ class ReplyThreadViewModel(
     fun toggleReaction(eventOrTransactionId: EventOrTransactionId, key: String): Boolean {
         val timeline = timelineSource.value?.timeline ?: return false
         viewModelScope.launch(Dispatchers.IO) {
-            timeline.toggleReaction(key, eventOrTransactionId)
+            timeline.toggleReaction(key, eventOrTransactionId).onSuccess { added ->
+                if (added) clientFlow.value?.recordReaction(key)
+            }
         }
         return true
     }
@@ -1233,7 +1247,9 @@ class ReplyThreadViewModel(
                             "toggleReaction",
                             notifyProcessing = true,
                         ) {
-                            timeline.toggleReaction(reaction, eventOrTransactionId)
+                            timeline.toggleReaction(reaction, eventOrTransactionId).onSuccess { added ->
+                                if (added) clientFlow.value?.recordReaction(reaction)
+                            }
                             ActionResult.Success()
                         }
                     }

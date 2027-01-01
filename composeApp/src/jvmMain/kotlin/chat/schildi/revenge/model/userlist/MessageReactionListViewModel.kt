@@ -149,7 +149,9 @@ class MessageReactionListViewModel(
         null,
     )
 
-    override val userIdInRoomSuggestions = userIdInRoomSuggestionsFlow()
+    override val userIdInRoomSuggestions = userIdInRoomSuggestionsFlow(
+        roomFlow.flatMapLatest { it?.roomInfoFlow ?: flowOf(null) },
+    ) { it.senderProfile }
 
     val actionProvider = RoomActionProvider(
         sessionId = sessionId,

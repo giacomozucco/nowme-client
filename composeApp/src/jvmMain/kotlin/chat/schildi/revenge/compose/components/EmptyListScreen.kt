@@ -39,6 +39,7 @@ fun EmptyListScreen(
         throw IllegalStateException("No search provider for EmptyListScreen with rendered search term detection")
     },
     loadState: StateFlow<LoadState>? = null,
+    loadingMessage: String? = null,
     actionContent: @Composable () -> Unit = {},
 ) {
     val currentSearchTerm = LocalKeyboardActionHandler.current.searchQueryForDestination(searchProvider)
@@ -52,6 +53,7 @@ fun EmptyListScreen(
         isLoading = isLoading,
         modifier = modifier,
         loadState = loadState,
+        loadingMessage = loadingMessage,
         actionContent = actionContent,
     )
 }
@@ -65,6 +67,7 @@ fun EmptyListScreen(
     isSearchInProgress: Boolean = false,
     isLoading: Boolean = false,
     loadState: StateFlow<LoadState>? = null,
+    loadingMessage: String? = null,
     actionContent: @Composable () -> Unit = {},
 ) {
     if (isSearching) {
@@ -74,7 +77,7 @@ fun EmptyListScreen(
         )
     } else if (isLoading) {
         Box(modifier, contentAlignment = Alignment.Center) {
-            SplashScreenContent(loadState = loadState)
+            SplashScreenContent(loadState = loadState, message = loadingMessage)
         }
     } else {
         EmptyListScreen(

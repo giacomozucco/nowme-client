@@ -4,6 +4,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import org.jetbrains.compose.resources.stringResource
+import shire.res.generated.resources.Res
+import shire.res.generated.resources.loading_progress_label
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
@@ -33,13 +39,16 @@ fun SplashScreen(
 fun SplashScreenContent(
     modifier: Modifier = Modifier,
     loadState: StateFlow<LoadState>? = null,
+    message: String? = null,
 ) {
     Column(
         modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Dimens.verticalArrangementBig,
     ) {
-        CircularProgressIndicator()
+        val label = stringResource(Res.string.loading_progress_label)
+        CircularProgressIndicator(Modifier.semantics { contentDescription = label })
+        if (message != null) Text(message)
         if (loadState != null) {
             ScreenLoadProgressDetails(loadState.collectAsState().value)
         }

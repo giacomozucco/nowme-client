@@ -58,6 +58,12 @@ class RoomDetailsViewModel(
     val roomId: RoomId,
 ) : ViewModel(), TitleProvider {
 
+    val mergedChats = combine(MergedChats.state, RevengeRoomListDataSource.allRooms) { people, rooms ->
+        rooms.groupByPerson(people).firstOrNull { person ->
+            person.isMerged && person.chats.any { it.sessionId == sessionId && it.summary.roomId == roomId }
+        }?.chats.orEmpty()
+    }
+
     private val log = Logger.withTag("RoomDetails")
 
     private val loadStateHolder = LoadStateHolder(

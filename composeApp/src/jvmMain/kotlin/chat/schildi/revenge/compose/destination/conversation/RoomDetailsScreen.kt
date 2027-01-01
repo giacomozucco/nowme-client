@@ -1,5 +1,8 @@
 package chat.schildi.revenge.compose.destination.conversation
 
+import androidx.compose.foundation.clickable
+import chat.schildi.revenge.compose.destination.inbox.NetworkBadge
+import chat.schildi.revenge.compose.destination.inbox.chatLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -141,6 +144,7 @@ fun RoomDetailsScreen(
         ).fillMaxSize(),
     ) {
         val info = viewModel.roomInfo.collectAsState().value
+        val mergedChats = viewModel.mergedChats.collectAsState(emptyList()).value
         val topic = viewModel.topic.collectAsState().value
         val permissions = viewModel.roomSettingsPermissions.collectAsState().value ?: RoomSettingsPermissions()
         val predecessorRoom = viewModel.predecessorRoom.collectAsState().value
@@ -258,6 +262,22 @@ fun RoomDetailsScreen(
                                         )
                                     }
                                 )
+                            }
+                        }
+                        if (mergedChats.isNotEmpty()) {
+                            item { RoomDetailsSectionHeader("Merged chats") }
+                            items(mergedChats.size) { index ->
+                                val chat = mergedChats[index]
+                                Row(
+                                    Modifier.fillMaxWidth().clickable {
+                                        destinationState?.navigate(Destination.RoomDetails(chat.sessionId, chat.summary.roomId))
+                                    }.padding(vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Dimens.horizontalArrangement,
+                                ) {
+                                    NetworkBadge(chat)
+                                    Text(chat.chatLabel())
+                                }
                             }
                         }
                         // Editable private room name override

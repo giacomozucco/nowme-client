@@ -18,6 +18,7 @@ import chat.schildi.revenge.util.flowClosable
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.room.BridgeState
 import io.element.android.libraries.matrix.api.room.RoomInfo
 import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomMembersState
@@ -40,6 +41,23 @@ import kotlinx.coroutines.flow.stateIn
 import shire.res.generated.resources.Res
 import shire.res.generated.resources.room_members_title_in_room_loaded
 import shire.res.generated.resources.room_members_title_loading
+
+internal fun UserId.isTechnical(member: RoomMember?, bridges: List<BridgeState>) =
+    member?.isServiceMember == true || bridges.any { it.bridgeBotUserId == value }
+
+internal data class MemberSections(
+    val people: List<RoomMemberItem>,
+    val technical: List<RoomMemberItem>,
+    val searchTerm: String? = null,
+)
+
+internal fun splitMembers(items: List<RoomMemberItem>, self: SessionId, bridges: List<BridgeState>): MemberSections {
+    val unique = items.distinctBy { it.userId }
+    val (people, technical) = unique.partition {
+        it.userId == self || !it.userId.isTechnical(it.value, bridges)
+    }
+    return if (people.isEmpty()) MemberSections(unique, emptyList()) else MemberSections(people, technical)
+}
 
 data class RoomMemberItem(
     val value: RoomMember
@@ -122,13 +140,18 @@ class RoomMemberListViewModel(
         null,
     )
 
-    val entries = filteredEntriesFlow().stateIn(
-        viewModelScope,
-        SharingStarted.Eagerly,
-        null,
-    )
+    internal val entries = combine(allEntries, roomInfo, searchTerm) { items, info, query ->
+        val sections = splitMembers(items ?: return@combine null, sessionId, info?.bridgeState.orEmpty())
+        if (query.isNullOrEmpty()) return@combine sections
+        val term = query.lowercase()
+        MemberSections(
+            sections.people.filter { searchMatches(it, term) },
+            sections.technical.filter { searchMatches(it, term) },
+            query,
+        )
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    override val userIdInRoomSuggestions = userIdInRoomSuggestionsFlow()
+    override val userIdInRoomSuggestions = userIdInRoomSuggestionsFlow(roomInfo) { it.value }
 
     val actionProvider = RoomActionProvider(
         sessionId = sessionId,
@@ -146,9 +169,9 @@ class RoomMemberListViewModel(
 
     override val windowTitle: StateFlow<ComposableStringHolder> = combine(
         roomInfo,
-        allEntries,
-    ) { info, allMembers ->
-        windowTitle(roomId, info, allMembers?.size)
+        entries,
+    ) { info, sections ->
+        windowTitle(roomId, info, sections?.people?.size)
     }.stateIn(
         viewModelScope,
         SharingStarted.Lazily,

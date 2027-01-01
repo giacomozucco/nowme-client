@@ -39,6 +39,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import chat.schildi.revenge.UiState
+import chat.schildi.revenge.model.InboxDisplay
+import chat.schildi.revenge.model.inboxDisplay
+import kotlinx.coroutines.delay
+import shire.res.generated.resources.inbox_still_loading
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -259,7 +264,20 @@ fun InboxScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     TriageFeedback(false)
-                    if (rooms.isNullOrEmpty() && !searching) {
+                    val display = inboxDisplay(
+                        !rooms.isNullOrEmpty(),
+                        UiState.initialClientRestoreComplete.collectAsState().value,
+                        roomsState?.listsReady == true,
+                    )
+                    if (display != InboxDisplay.Content && !searching) {
+                        val loading = display == InboxDisplay.Loading
+                        var slow by remember(loading) { mutableStateOf(false) }
+                        LaunchedEffect(loading) {
+                            if (loading) {
+                                delay(20_000)
+                                slow = true
+                            }
+                        }
                         Column(contentModifier.fillMaxSize()) {
                             if (selectorAccounts != null) {
                                 AccountSelectorRow(
@@ -287,7 +305,8 @@ fun InboxScreen(
                                     }
                                 },
                                 renderedSearchTerm = roomsState?.searchTerm,
-                                isLoading = roomsState == null,
+                                isLoading = loading,
+                                loadingMessage = if (slow) stringResource(Res.string.inbox_still_loading) else null,
                                 modifier = Modifier.fillMaxSize(),
                             ) {
                                 if (accounts != null && accounts.isEmpty()) {

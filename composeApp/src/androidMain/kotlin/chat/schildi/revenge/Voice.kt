@@ -71,6 +71,8 @@ internal actual fun VoiceButton(model: ConversationViewModel, draft: DraftValue)
             val stopped = runCatching { checkNotNull(recorder).stop() }.isSuccess
             recorder?.release()
             if (stopped && (send && duration >= 350 || keep && duration >= 1000)) {
+                // A failed repair must never cost the recording
+                runCatching { chat.schildi.revenge.util.repairOggOpus(take.file) }
                 val levels = take.samples.chunked((take.samples.size + 99).coerceAtLeast(100) / 100).map { it.max() }
                 withContext(Dispatchers.Main) {
                     if (send) model.sendVoice(take.file, duration, levels, draft) { toast(error) }

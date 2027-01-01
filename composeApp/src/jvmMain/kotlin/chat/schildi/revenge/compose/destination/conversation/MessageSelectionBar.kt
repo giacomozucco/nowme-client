@@ -1,7 +1,17 @@
 package chat.schildi.revenge.compose.destination.conversation
 
 import chat.schildi.revenge.compose.destination.conversation.event.SpeechButton
-import chat.schildi.revenge.compose.destination.conversation.event.TranscribeButton
+import chat.schildi.revenge.compose.destination.conversation.event.transcribeAction
+import chat.schildi.revenge.compose.destination.conversation.event.rememberSpeech
+import chat.schildi.revenge.compose.destination.conversation.event.isReading
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import chat.schildi.resources.toStringHolder
+import chat.schildi.revenge.actions.ActionResult
+import chat.schildi.revenge.compose.components.ContextMenuCallbackEntry
+import kotlinx.collections.immutable.toPersistentList
 import chat.schildi.revenge.compose.destination.conversation.event.reading
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
@@ -19,6 +29,10 @@ import chat.schildi.revenge.compose.focus.keyFocusable
 import chat.schildi.revenge.compose.focus.rememberFocusId
 import chat.schildi.revenge.config.keybindings.Action
 import chat.schildi.revenge.model.emojiCatalog
+import chat.schildi.revenge.model.ReactionEmojis
+import chat.schildi.revenge.model.useReactionHistory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import io.element.android.libraries.matrix.api.timeline.MatrixTimelineItem
 import io.element.android.libraries.matrix.api.timeline.item.event.EventOrTransactionId
 import kotlinx.collections.immutable.persistentListOf
@@ -43,6 +57,8 @@ import shire.res.generated.resources.*
 import java.text.DateFormat
 import java.util.Date
 
+internal fun inlineVoiceTools(widthDp: Float) = widthDp >= 432f
+
 @Composable
 internal fun MessageSelectionBar(viewModel: ConversationViewModel, selected: Collection<EventTimelineItem>) {
     val context = currentActionContext()
@@ -51,7 +67,33 @@ internal fun MessageSelectionBar(viewModel: ConversationViewModel, selected: Col
     val single = messages.singleOrNull()
     val permissions = viewModel.roomPermissions.collectAsState().value
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val wide = maxWidth >= 432.dp
+        val wide = inlineVoiceTools(maxWidth.value)
+        val queue = messages.mapNotNull { it.reading(viewModel.sessionId) }
+        val transcribe = transcribeAction(viewModel.sessionId, messages)
+        val overflow = if (wide) emptyList() else listOfNotNull(
+            queue.firstOrNull()?.let { first ->
+                val speak = rememberSpeech(first.session)
+                val active = isReading(first)
+                ContextMenuCallbackEntry(
+                    (if (active) Res.string.stop_reading else Res.string.read_aloud).toStringHolder(),
+                    rememberVectorPainter(if (active) Icons.Default.Stop else Icons.Default.VolumeUp),
+                    action = {
+                        withContext(Dispatchers.Main) { speak(queue) }
+                        ActionResult.Success()
+                    },
+                )
+            },
+            transcribe?.let { run ->
+                ContextMenuCallbackEntry(
+                    Res.string.voice_transcribe.toStringHolder(),
+                    rememberVectorPainter(Icons.Default.Subtitles),
+                    action = {
+                        withContext(Dispatchers.Main) { run() }
+                        ActionResult.Success()
+                    },
+                )
+            },
+        )
         val canReply = permissions?.canSendMessages == true
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -59,7 +101,13 @@ internal fun MessageSelectionBar(viewModel: ConversationViewModel, selected: Col
                     Icon(Icons.Default.Close, stringResource(Res.string.selection_exit))
                 }
                 Text(messages.size.toString(), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                if (wide) SelectionTools(viewModel, messages, single, canReply)
+                SelectionTools(viewModel, single, canReply)
+                if (wide) {
+                    queue.firstOrNull()?.let { SpeechButton(it, queue) }
+                    if (transcribe != null) IconButton(onClick = transcribe) {
+                        Icon(Icons.Default.Subtitles, stringResource(Res.string.voice_transcribe))
+                    }
+                }
                 IconButton(onClick = {
                     val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
                     context.copyToClipboard(messages.joinToString("\n\n") {
@@ -79,15 +127,12 @@ internal fun MessageSelectionBar(viewModel: ConversationViewModel, selected: Col
                     Icon(Icons.Default.Delete, stringResource(Res.string.selection_delete))
                 }
                 key(messages.last().eventId, single != null) {
-                    SelectionMenu(viewModel, messages.last(), single != null)
+                    SelectionMenu(viewModel, messages.last(), single != null, overflow)
                 }
-            }
-            if (!wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                SelectionTools(viewModel, messages, single, canReply)
             }
             if (single != null && permissions?.canSendReactions == true) {
                 key(single.eventId) {
-                    ReactionStrip { emoji ->
+                    ReactionStrip(viewModel) { emoji ->
                         if (viewModel.toggleReaction(EventOrTransactionId.from(single.eventId, single.transactionId), emoji))
                             viewModel.clearSelection()
                     }
@@ -100,7 +145,6 @@ internal fun MessageSelectionBar(viewModel: ConversationViewModel, selected: Col
 @Composable
 private fun SelectionTools(
     viewModel: ConversationViewModel,
-    messages: List<EventTimelineItem>,
     single: EventTimelineItem?,
     canReply: Boolean,
 ) {
@@ -120,13 +164,15 @@ private fun SelectionTools(
             },
         ) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(Res.string.action_reply)) }
     }
-    val queue = messages.mapNotNull { it.reading(viewModel.sessionId) }
-    Box(Modifier.width(48.dp)) { queue.firstOrNull()?.let { SpeechButton(it, queue) } }
-    Box(Modifier.width(48.dp)) { TranscribeButton(viewModel.sessionId, messages) }
 }
 
 @Composable
-private fun SelectionMenu(viewModel: ConversationViewModel, event: EventTimelineItem, single: Boolean) {
+private fun SelectionMenu(
+    viewModel: ConversationViewModel,
+    event: EventTimelineItem,
+    single: Boolean,
+    overflow: List<ContextMenuCallbackEntry>,
+) {
     val id = rememberFocusId()
     val handler = LocalKeyboardActionHandler.current
     val metadata = viewModel.timelineItemsState.collectAsState().value?.items?.firstOrNull {
@@ -138,7 +184,7 @@ private fun SelectionMenu(viewModel: ConversationViewModel, event: EventTimeline
     val entries = if (single) event.contextMenu(viewModel, viewModel.sessionId, viewModel.roomId,
         viewModel.roomPermissions.collectAsState().value, metadata, LocalThreadId.current,
         selection = true) else persistentListOf(markReadMenu())
-    WithContextMenu(id, entries) { menu ->
+    WithContextMenu(id, (overflow + entries).toPersistentList()) { menu ->
         IconButton(
             modifier = Modifier.keyFocusable(id = id, addClickListener = false,
                 actionProvider = actionProvider(primaryAction = menu, keyActions = provider.hierarchicalKeyboardActionProvider())),
@@ -148,10 +194,20 @@ private fun SelectionMenu(viewModel: ConversationViewModel, event: EventTimeline
 }
 
 @Composable
-private fun ReactionStrip(react: (String) -> Unit) {
+private fun ReactionButton(emoji: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Text(emoji, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun ReactionStrip(viewModel: ConversationViewModel, react: (String) -> Unit) {
+    val reactions = remember(viewModel) {
+        ReactionEmojis(if (useReactionHistory) viewModel.recentEmojis.value.map { it.emoji to it.count.toULong() } else emptyList())
+    }
     var expanded by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        for (emoji in listOf("👍", "❤️", "😂", "😮", "😢", "🙏")) {
+        for (emoji in reactions.strip) {
             IconButton(modifier = Modifier.weight(1f), onClick = { react(emoji) }) {
                 Text(emoji, style = MaterialTheme.typography.titleLarge)
             }
@@ -160,15 +216,40 @@ private fun ReactionStrip(react: (String) -> Unit) {
             Icon(Icons.Default.Add, stringResource(Res.string.action_react))
         }
     }
-    if (expanded) AlertDialog(
+    if (!expanded) return
+    var query by remember { mutableStateOf("") }
+    AlertDialog(
+        modifier = if (useReactionHistory) Modifier.imePadding() else Modifier,
         onDismissRequest = { expanded = false },
-        title = { Text(stringResource(Res.string.action_react)) },
+        title = {
+            if (useReactionHistory) OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                placeholder = { Text(stringResource(Res.string.reaction_search)) },
+            ) else Text(stringResource(Res.string.action_react))
+        },
         text = {
-            LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.heightIn(max = 360.dp)) {
-                items(emojiCatalog.size) { index ->
-                    val emoji = emojiCatalog[index].value
-                    IconButton(onClick = { expanded = false; react(emoji) }) {
-                        Text(emoji, style = MaterialTheme.typography.titleLarge)
+            key(query) {
+                val results by produceState<List<String>?>(null) {
+                    value = withContext(Dispatchers.Default) { reactions.search(query) }
+                }
+                val emojis = results
+                when {
+                    emojis == null -> CircularProgressIndicator()
+                    emojis.isEmpty() -> Text(stringResource(Res.string.reaction_empty))
+                    else -> LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.heightIn(max = 360.dp)) {
+                        if (query.isBlank() && reactions.frequent.isNotEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Text(stringResource(Res.string.reaction_frequent))
+                            }
+                            items(reactions.frequent) { emoji ->
+                                ReactionButton(emoji) { expanded = false; react(emoji) }
+                            }
+                        }
+                        items(emojis) { emoji ->
+                            ReactionButton(emoji) { expanded = false; react(emoji) }
+                        }
                     }
                 }
             }

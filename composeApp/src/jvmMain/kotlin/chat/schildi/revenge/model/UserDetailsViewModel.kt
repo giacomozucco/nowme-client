@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import chat.schildi.revenge.UiState
+import chat.schildi.revenge.model.userlist.isTechnical
 import chat.schildi.revenge.actions.UserIdSuggestion
 import chat.schildi.revenge.actions.UserIdSuggestionsProvider
 import chat.schildi.revenge.util.flowClosable
@@ -86,11 +87,14 @@ class UserDetailsViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.Lazily, null)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override val userIdInRoomSuggestions: Flow<List<UserIdSuggestion>> = combine(
         globalUserInfo,
         roomMember,
-    ) { info, member ->
-        listOf(
+        room.flatMapLatest { it?.roomInfoFlow ?: flowOf(null) },
+    ) { info, member, roomInfo ->
+        if (userId.isTechnical(member, roomInfo?.bridgeState.orEmpty())) emptyList()
+        else listOf(
             UserIdSuggestion(userId, info?.displayName ?: member?.displayName, member?.membership)
         )
     }
