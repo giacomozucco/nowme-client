@@ -1,0 +1,18 @@
+<resources>
+    <string name="link_signal">Signal</string>
+    <string name="link_whatsapp">WhatsApp</string>
+    <string name="link_telegram">Telegram</string>
+    <string name="link_join">Join on %1$s</string>
+    <string name="link_open">Open in %1$s</string>
+    <string name="link_group">%1$s group</string>
+    <string name="link_person">%1$s contact</string>
+    <string name="link_members">Members: %1$d</string>
+    <string name="link_go">Go to chat</string>
+    <string name="link_join_group">Join group</string>
+    <string name="link_open_chat">Open chat</string>
+    <string name="link_outside">Open link outside</string>
+    <string name="chat_link_cancel">Cancel</string>
+    <string name="chat_link_ok">OK</string>
+    <string name="chat_link_error">Could not process this link. Please try again.</string>
+    <string name="chat_link_inbox">The chat will appear in your inbox when it finishes syncing.</string>
+</resources>

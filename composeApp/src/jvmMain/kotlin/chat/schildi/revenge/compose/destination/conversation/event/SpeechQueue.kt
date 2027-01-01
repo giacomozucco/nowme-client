@@ -88,7 +88,16 @@ internal fun sentences(text: String): List<String> = buildList {
 }
 
 internal suspend fun download(session: SessionId, base: String, text: String, language: String): ByteArray {
-    val uri = URI("$base/leggi")
+    return postVoiceJson(session, base, "leggi", buildJsonObject {
+        put("text", text)
+        put("voice", language)
+    }, 15000)
+}
+
+internal suspend fun postVoiceJson(
+    session: SessionId, base: String, path: String, json: JsonObject, timeout: Int,
+): ByteArray {
+    val uri = URI("$base/$path")
     require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null)
     val connection = withContext(Dispatchers.IO) { uri.toURL().openConnection() as HttpsURLConnection }
     // Blocking URLConnection reads may outlive cancellation. Bound the caller's wait independently.
@@ -98,20 +107,17 @@ internal suspend fun download(session: SessionId, base: String, text: String, la
             ensureActive()
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 15000
-            connection.readTimeout = 15000
+            connection.readTimeout = timeout
             connection.requestMethod = "POST"
             connection.doOutput = true
             connection.setRequestProperty("Authorization", authorization)
             connection.setRequestProperty("Content-Type", "application/json")
-            val body = buildJsonObject {
-                put("text", text)
-                put("voice", language)
-            }.toString().toByteArray()
+            val body = json.toString().toByteArray()
             connection.setFixedLengthStreamingMode(body.size)
             connection.checkServer(session.value, base)
             connection.outputStream.use { it.write(body) }
             if (connection.responseCode == 401) chat.schildi.revenge.preferences.forgetVoiceAuthorization(session)
-            check(connection.responseCode in 200..299)
+            check(connection.responseCode == 200 || (path == "leggi" && connection.responseCode in 200..299))
             connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(16384)
@@ -129,7 +135,7 @@ internal suspend fun download(session: SessionId, base: String, text: String, la
         }
     }
     try {
-        return withTimeout(15000) { request.await() }
+        return withTimeout(timeout.toLong()) { request.await() }
     } finally {
         request.cancel()
         if (!request.isCompleted) GlobalActionsScope.launch(Dispatchers.IO) { connection.disconnect() }

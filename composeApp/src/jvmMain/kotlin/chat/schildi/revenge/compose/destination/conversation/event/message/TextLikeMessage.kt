@@ -59,6 +59,7 @@ import chat.schildi.revenge.LocalMatrixBodyFormatter
 import chat.schildi.revenge.MessageFormatDefaults
 import chat.schildi.revenge.actions.FocusRole
 import chat.schildi.revenge.actions.InteractionAction
+import chat.schildi.revenge.compose.destination.conversation.event.LocalChatLinks
 import chat.schildi.revenge.actions.LocalKeyboardActionHandler
 import chat.schildi.revenge.actions.actionProvider
 import chat.schildi.revenge.compose.components.SelectionContainerUnlessTouch
@@ -212,9 +213,10 @@ fun TextLikeMessage(
         inReplyTo?.let { ReplyContent(it, threadInfo) }
         urlPreview?.let {
             val keyHandler = LocalKeyboardActionHandler.current
+            val chatLinks = LocalChatLinks.current
             UrlPreviewView(urlPreview, urlPreviewStateHolder) {
                 (urlPreview.url ?: urlPreview.matchedUrl)?.let { safeUrl ->
-                    keyHandler.openLink(safeUrl)
+                    if (chatLinks?.invoke(safeUrl) != true) keyHandler.openLink(safeUrl)
                 }
             }
         }

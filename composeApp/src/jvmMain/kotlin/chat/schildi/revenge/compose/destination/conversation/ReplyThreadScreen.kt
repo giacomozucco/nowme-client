@@ -115,6 +115,8 @@ import chat.schildi.revenge.config.keybindings.Action
 import chat.schildi.revenge.config.keybindings.DestinationEnum
 import chat.schildi.revenge.matrixBodyDrawStyle
 import chat.schildi.revenge.matrixBodyFormatter
+import chat.schildi.revenge.compose.destination.conversation.event.LocalChatLinks
+import chat.schildi.revenge.compose.destination.conversation.event.rememberChatLinks
 import chat.schildi.revenge.model.LocalMediaPolicy
 import chat.schildi.revenge.model.conversation.ConversationPermissions
 import chat.schildi.revenge.model.conversation.LocalEventActionViewModel
@@ -248,12 +250,14 @@ fun ReplyThreadScreen(
             }
         }
 
+        val chatLinks = rememberChatLinks(viewModel.sessionId)
         FocusContainer(
             LocalEventActionViewModel provides viewModel,
             LocalRoomContextSuggestionsProvider provides viewModel.roomContextSuggestionsProvider,
             LocalKeyboardActionProvider provides viewModel.roomActionProvider.hierarchicalKeyboardActionProvider(),
             LocalListActionProvider provides rememberListActions(listState),
-            LocalMatrixBodyFormatter provides matrixBodyFormatter(),
+            LocalChatLinks provides chatLinks,
+            LocalMatrixBodyFormatter provides matrixBodyFormatter(onChatLink = chatLinks),
             LocalMatrixBodyDrawStyle provides matrixBodyDrawStyle(),
             LocalMediaPolicy provides viewModel.mediaPolicy.collectAsState().value,
             LocalMessageStyle provides messageStyle,

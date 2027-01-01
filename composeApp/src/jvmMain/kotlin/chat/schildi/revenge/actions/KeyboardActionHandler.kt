@@ -3356,7 +3356,7 @@ class KeyboardActionHandler(
             val context = getInternalActionContext(currentFocused(), criticalActionRequiresConfirmation = true)
             return context.launchActionAsync("openLink", scope) {
                 runCatching { openUri(uri) }
-                    .onFailure { log.w("Failed to open URL in external browser via platform", it) }
+                    .onFailure { log.w("Failed to open URL in external browser via platform") }
                     .toActionResult()
             }
         }
@@ -3365,7 +3365,7 @@ class KeyboardActionHandler(
             localUriHandler.openUri(uri)
             ActionResult.Success()
         } catch (e: Exception) {
-            log.w("Failed to open URL in external browser via JVM", e)
+            log.w("Failed to open URL in external browser via JVM")
             return ActionResult.Failure(e.message ?: e.toString())
         }
     }

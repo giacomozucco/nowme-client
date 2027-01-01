@@ -112,7 +112,7 @@ val LocalMatrixBodyFormatter = compositionLocalOf<MatrixBodyStyledFormatter> {
 val LocalMatrixBodyDrawStyle = compositionLocalOf { MatrixBodyDrawStyle() }
 
 @Composable
-fun matrixBodyFormatter(forComposer: Boolean = false): MatrixBodyStyledFormatter {
+fun matrixBodyFormatter(forComposer: Boolean = false, onChatLink: ((String) -> Boolean)? = null): MatrixBodyStyledFormatter {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val textStyle = LocalMessageStyle.current.textStyle
@@ -152,6 +152,7 @@ fun matrixBodyFormatter(forComposer: Boolean = false): MatrixBodyStyledFormatter
         destinationStateHolder,
         actionContext,
         forComposer,
+        onChatLink,
     ) {
         val urlStyle = TextLinkStyles(SpanStyle(color = linkColor))
         object : DefaultMatrixBodyStyledFormatter(
@@ -160,7 +161,7 @@ fun matrixBodyFormatter(forComposer: Boolean = false): MatrixBodyStyledFormatter
             textStyle,
             urlStyle = urlStyle,
             blockIndention = MessageFormatDefaults.blockIndention,
-            handleWebLinkClick = { keyHandler.openLink(it) },
+            handleWebLinkClick = { if (onChatLink?.invoke(it) != true) keyHandler.openLink(it) },
         ) {
             override fun formatUserMention(
                 mention: MatrixToLink.UserMention,

@@ -167,7 +167,8 @@ fun EventContentLayout(
     // TODO make sure every item also renders timestamps in some form
     when (content) {
         is MessageContent -> {
-            EventMessageLayout {
+            @Composable
+            fun MessageBody() {
                 when (val contentType = content.type) {
                     is TextLikeMessageType -> {
                         TextLikeMessage(
@@ -216,6 +217,9 @@ fun EventContentLayout(
                         )
                     }
                 }
+            }
+            EventMessageLayout {
+                WithChatLinks(content.type, messageMetadata) { MessageBody() }
             }
         }
 
