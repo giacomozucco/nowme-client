@@ -39,6 +39,7 @@ import chat.schildi.revenge.compose.components.rememberScaledDensity
 import chat.schildi.revenge.compose.media.LocalImageLoaderHolder
 import chat.schildi.revenge.model.DraftAttachmentSource
 import chat.schildi.revenge.model.DraftKey
+import chat.schildi.revenge.model.SyncedDrafts
 import chat.schildi.revenge.model.IncomingShare
 import chat.schildi.revenge.model.PendingShare
 import chat.schildi.revenge.model.SharedFile
@@ -305,6 +306,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        SyncedDrafts.flush()
         keyHandler?.onWindowFocusChanged(false)
         androidWindowManager.onPause(this)
         super.onPause()

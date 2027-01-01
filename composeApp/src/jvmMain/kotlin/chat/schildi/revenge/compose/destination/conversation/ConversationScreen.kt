@@ -226,6 +226,14 @@ fun ConversationScreen(
                     DisposableEffect(room) { onDispose { room.onUiDispose() } }
                 }
             }
+            val withDraft = rooms.filter { room ->
+                (room.composerState.collectAsState().value as? DraftValue)?.let {
+                    !it.isEmpty() || it.inReplyTo != null
+                } == true
+            }
+            LaunchedEffect(selected, withDraft) {
+                if (selected !in withDraft) savedDraft = withDraft.firstOrNull()
+            }
             val composing = composeIn.collectAsState().value
             val recording = key(selected) { selected.recordingVoice.collectAsState().value }
             LaunchedEffect(composing, rooms, selected, recording) {

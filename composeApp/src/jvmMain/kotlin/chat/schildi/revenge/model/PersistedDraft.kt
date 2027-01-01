@@ -27,6 +27,7 @@ internal data class PersistedDraft(
     val entities: List<MatrixInlineEntity> = emptyList(),
     val replyToEventId: String? = null,
     val updatedAt: Long = 0L,
+    val history: DraftHistory? = null,
     val attachments: List<PersistedAttachment> = emptyList(),
 ) {
     fun key() = DraftKey(SessionId(sessionId), RoomId(roomId), threadId?.let(::ThreadId))
@@ -35,14 +36,14 @@ internal data class PersistedDraft(
         val persistedType = type.persistedType() ?: return null
         val restoredAttachment = attachments.firstOrNull()?.takeIf { persistedType == DraftType.ATTACHMENT }
             ?.restore()
-        if (restoredAttachment == null && text.isBlank()) return null
+        if (restoredAttachment == null && text.isBlank() && replyToEventId == null && history == null) return null
         val restoredType = if (persistedType == DraftType.ATTACHMENT && restoredAttachment == null) {
             DraftType.TEXT
         } else {
             persistedType
         }
         return DraftStateWrapper(
-            edits = DraftEdits(this),
+            edits = DraftEdits(copy(history = null)),
             textFieldState = MatrixMarkdownTextFieldState(MatrixMarkdownContent(text, entities)),
             auxState = DraftAuxState(
                 type = restoredType,

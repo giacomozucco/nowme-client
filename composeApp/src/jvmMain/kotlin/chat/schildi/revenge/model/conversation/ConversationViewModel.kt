@@ -75,6 +75,7 @@ import chat.schildi.revenge.model.ComposerViewModel
 import chat.schildi.revenge.model.DraftAttachmentSource
 import chat.schildi.revenge.model.DraftAuxState
 import chat.schildi.revenge.model.DraftKey
+import chat.schildi.revenge.model.SyncedDrafts
 import chat.schildi.revenge.model.DraftRepo
 import chat.schildi.revenge.model.DraftStateWrapper
 import chat.schildi.revenge.model.DraftType
@@ -688,6 +689,7 @@ class ConversationViewModel(
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     override fun onCleared() {
+        draftKey?.let { SyncedDrafts.close(it, isRecordingDraft) }
         // NowMe: a running send releases its own snapshots after cancellation.
         if (forwarding.value?.busy != true) forwardDelivery?.close()
         trace.finish()
@@ -843,6 +845,7 @@ class ConversationViewModel(
 
     @OptIn(ExperimentalAtomicApi::class)
     fun onUiDispose() {
+        draftKey?.let { SyncedDrafts.flush(it) }
         if (bypassMarkReadOnRoomClose.compareAndSet(expectedValue = true, newValue = false)) {
             log.i { "One-time skip mark read on dispose" }
             return
@@ -1953,6 +1956,7 @@ class ConversationViewModel(
             val isTyping = shouldSendTypingIndicators &&
                     draftType.shouldSendTypingIndicator() &&
                     draftBody.isNotEmpty() &&
+                    !SyncedDrafts.reflectsSyncedText(draftKey, draftBody) &&
                     (wasTyping || draftBody != initialDraft)
             Pair(room, isTyping)
         }.onEach { (room, isTyping) ->
@@ -2606,6 +2610,10 @@ class ConversationViewModel(
     }
 
     internal val recordingVoice = MutableStateFlow(false)
+    private val isRecordingDraft = { recordingVoice.value }
+    init {
+        draftKey?.let { SyncedDrafts.open(it, isRecordingDraft) }
+    }
     internal var selectNetwork: (() -> Boolean)? = null
     internal var openFocused: ((EventId) -> Unit)? = null
     internal var jumpUnread: (() -> Unit)? = null

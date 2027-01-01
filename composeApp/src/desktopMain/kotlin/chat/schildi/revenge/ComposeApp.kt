@@ -31,6 +31,7 @@ import chat.schildi.revenge.compose.components.WindowDiagnostics
 import chat.schildi.revenge.compose.components.rememberScaledDensity
 import chat.schildi.revenge.compose.media.LocalImageLoaderHolder
 import chat.schildi.revenge.dbus.TrayWatcher
+import chat.schildi.revenge.model.SyncedDrafts
 import chat.schildi.revenge.model.verification.RevengeDeviceVerificationProvider
 import chat.schildi.revenge.notification.SyncingNotificationProcessor
 import chat.schildi.revenge.notification.DesktopNotifier
@@ -143,6 +144,7 @@ object ComposeApp {
                                         }
 
                                         override fun windowLostFocus(e: WindowEvent) {
+                                            SyncedDrafts.flush()
                                             keyHandler.onWindowFocusChanged(false)
                                         }
                                     }

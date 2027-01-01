@@ -14,6 +14,7 @@ import chat.schildi.revenge.actions.GlobalAppMessage
 import chat.schildi.revenge.actions.platformGlobalContext
 import chat.schildi.revenge.config.ConfigWatchers
 import chat.schildi.revenge.model.DraftRepo
+import chat.schildi.revenge.model.SyncedDrafts
 import chat.schildi.revenge.model.LoadCheckPoint
 import chat.schildi.revenge.model.LoadStateHolder
 import chat.schildi.revenge.model.RevengeRoomListDataSource
@@ -327,6 +328,7 @@ object UiState {
 
         // Global room list needs just one observing scope for notification settings
         RevengeRoomListDataSource.observeInvalidationSignals(scope)
+        SyncedDrafts.ready.complete(Unit)
     }
 
     fun initializeWith(exitApplication: () -> Unit, startInTray: Boolean) {
@@ -423,6 +425,7 @@ object UiState {
         if (isShuttingDown.compareAndSet(false, true)) {
             shutdownScope.launch {
                 log.i("Shutting down coroutines")
+                SyncedDrafts.finish()
                 ScCoroutines.shutdown()
                 log.i("Shutting down clients")
                 shutdownClients()
@@ -459,7 +462,9 @@ object UiState {
         platformWindowManager.recreateWindow(scope, windowId)
     }
 
-    fun setMinimized(minimized: Boolean) = platformWindowManager.setMinimized(minimized)
+    fun setMinimized(minimized: Boolean) = platformWindowManager.setMinimized(minimized).also {
+        if (minimized) SyncedDrafts.flush()
+    }
 
     fun disableSession(sessionId: SessionId) {
         disabledSessions.update { it + sessionId }

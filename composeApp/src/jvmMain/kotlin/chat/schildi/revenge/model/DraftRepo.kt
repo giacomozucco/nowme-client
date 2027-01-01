@@ -333,37 +333,11 @@ object DraftRepo {
     private val drafts = repoState.map { it.drafts }.distinctUntilChanged()
     private val persistenceScope = ScCoroutines.scope(Dispatchers.IO, "DraftPersistence")
 
-    private data class PersistableComposer(
-        val textFieldState: MatrixMarkdownTextFieldState,
-        val type: DraftType,
-        val replyTo: EventId?,
-        val attachment: PersistedAttachment?,
-    )
-
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val persistenceChanges = drafts.map { current ->
-        buildMap {
-            for ((key, draft) in current) {
-                val type = draft.auxState.type.persistedType() ?: continue
-                put(
-                    key,
-                    PersistableComposer(
-                        draft.textFieldState,
-                        type,
-                        draft.auxState.inReplyTo?.eventId,
-                        draft.auxState.attachment?.toPersistedAttachment(),
-                    ),
-                )
-            }
-        }
-    }.distinctUntilChanged().flatMapLatest { current ->
-        if (current.isEmpty()) {
-            flowOf(Unit)
-        } else {
-            merge(*current.values.map { composer ->
-                snapshotFlow { composer.textFieldState.content }.map { Unit }
-            }.toTypedArray())
-        }
+    private val persistenceChanges = repoState.flatMapLatest { state ->
+        snapshotFlow { state.drafts.values.map { it.textFieldState.content } }
+    }.map {
+        withContext(Dispatchers.Main) { SyncedDrafts.localChanges() }
     }
 
     private val file by lazy { File(ScAppDirs.getUserDataDir(), "drafts.json") }
@@ -387,6 +361,9 @@ object DraftRepo {
                 log.w("Could not decode drafts.json", e)
                 null
             }
+            records.orEmpty().forEach { record ->
+                record.history?.let { SyncedDrafts.history[record.key()] = it }
+            }
             val savedDrafts = records.orEmpty()
                 .mapNotNull { record -> record.restore()?.let { record.key() to it } }
                 .toMap()
@@ -400,7 +377,9 @@ object DraftRepo {
                 }
             }
             restored = true
-            persistenceChanges.debounce(5.seconds).collect { saveDrafts() }
+            persistenceScope.launch { SyncedDrafts.start() }
+            merge(persistenceChanges, SyncedDrafts.changes.map { Unit })
+                .debounce(1.seconds).collect { saveDrafts() }
         }
     }
 
@@ -409,7 +388,18 @@ object DraftRepo {
         writing.withLock {
             check(restored)
             val records = snapshotFlow {
-                repoState.value.drafts.mapNotNull { (key, draft) -> PersistedDraft.from(key, draft) }
+                val drafts = repoState.value.drafts
+                (drafts.keys + SyncedDrafts.history.keys).mapNotNull { key ->
+                    val draft = drafts[key]
+                    val record = draft?.let { PersistedDraft.from(key, it) }
+                    val history = SyncedDrafts.history[key] ?: return@mapNotNull record
+                    record?.copy(history = history) ?: PersistedDraft(
+                        key.sessionId.value, key.roomId.value, type = DraftType.TEXT,
+                        text = draft?.takeIf { it.auxState.type == DraftType.TEXT }?.textFieldState?.content?.text.orEmpty(),
+                        replyToEventId = draft?.takeIf { it.auxState.type == DraftType.TEXT }?.auxState?.inReplyTo?.eventId?.value,
+                        history = history,
+                    )
+                }
             }.first()
             file.writeTextAtomically(json.encodeToString(serializer, records))
         }
@@ -483,6 +473,7 @@ object DraftRepo {
 
     fun clearSendInProgress(draftKey: DraftKey) {
         repoState.update { it.copy(sending = it.sending - draftKey) }
+        if (SyncedDrafts.history[draftKey]?.clearing == true) SyncedDrafts.flush(draftKey)
     }
 
     fun tryBeginLoadAttachmentAsync(draftKey: DraftKey): Boolean {
@@ -547,7 +538,29 @@ object DraftRepo {
         }
     }
 
+    internal fun keys() = repoState.value.drafts.keys
+
+    internal fun syncBody(key: DraftKey): DraftBody? {
+        val state = repoState.value
+        if (key in state.sending || key in state.loadingAttachment) return null
+        val draft = state.drafts[key]?.snapshot() ?: return DraftBody()
+        if (draft.type != DraftType.TEXT || draft.attachment != null ||
+            draft.textContent.entities.isNotEmpty() || draft.textContent.text.length > 20000
+        ) return null
+        return DraftBody(draft.textContent.text, draft.inReplyTo?.eventId?.value)
+    }
+
+    internal fun applyRemote(key: DraftKey, remote: RemoteDraft): Boolean {
+        val field = MatrixMarkdownTextFieldState()
+        field.edit { replace(0, length, remote.text) }
+        return replace(key, DraftStateWrapper(
+            textFieldState = field,
+            auxState = DraftAuxState(inReplyTo = remote.reply?.let { InReplyTo.NotLoaded(EventId(it)) }),
+        ))
+    }
+
     fun deleteDraft(draftKey: DraftKey) {
+        lookupDraft(draftKey)?.snapshot()?.let { SyncedDrafts.sent(draftKey, it) }
         repoState.update {
             it.copy(drafts = (it.drafts - draftKey).toPersistentMap())
         }
