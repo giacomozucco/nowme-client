@@ -196,7 +196,7 @@ internal val ScopedRoomSummary.mergeable get() = summary.info.currentUserMembers
 
 internal fun PersonChats.searchRank(query: String): Int = chats.minOf { chat ->
     val info = chat.summary.info
-    listOfNotNull(info.name, info.privateRoomName).minOfOrNull {
+    listOfNotNull(info.name, info.rawName, alias).minOfOrNull {
         it.lowercase().indexOf(query).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE
     } ?: Int.MAX_VALUE
 }

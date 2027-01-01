@@ -38,3 +38,4 @@ fun ScIncomingVerificationRequest.toNotificationId() = NotificationId.Verificati
     sessionId = sessionId,
     flowId = request.details.flowId,
 )
+internal fun notificationEventIds(previous: List<String>, event: String, added: Int, retained: Int) = (previous + List(added) { event }).takeLast(retained)

@@ -1,5 +1,13 @@
 package chat.schildi.revenge.compose.destination.conversation
 
+import chat.schildi.revenge.model.ScopedRoomId
+import chat.schildi.revenge.compose.destination.inbox.AliasDialog
+import chat.schildi.revenge.compose.destination.inbox.currentChatAlias
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import shire.res.generated.resources.alias_set
+import shire.res.generated.resources.alias_edit
 import androidx.compose.foundation.clickable
 import chat.schildi.revenge.compose.destination.inbox.NetworkBadge
 import chat.schildi.revenge.compose.destination.inbox.chatLabel
@@ -144,6 +152,11 @@ fun RoomDetailsScreen(
         ).fillMaxSize(),
     ) {
         val info = viewModel.roomInfo.collectAsState().value
+        val aliasName = currentChatAlias(viewModel.sessionId, viewModel.roomInfo)
+        val editingAlias = remember(viewModel) { mutableStateOf(false) }
+        if (editingAlias.value) {
+            AliasDialog(ScopedRoomId(viewModel.sessionId, viewModel.roomId), info) { editingAlias.value = false }
+        }
         val mergedChats = viewModel.mergedChats.collectAsState(emptyList()).value
         val topic = viewModel.topic.collectAsState().value
         val permissions = viewModel.roomSettingsPermissions.collectAsState().value ?: RoomSettingsPermissions()
@@ -194,7 +207,7 @@ fun RoomDetailsScreen(
                                 "$viewModelKey/roomAvatar",
                                 currentValue = info.avatarUrl?.let { MediaSource(it) },
                                 size = 128.dp,
-                                displayName = info.name ?: viewModel.roomId.value,
+                                displayName = aliasName ?: info.name ?: viewModel.roomId.value,
                                 role = FocusRole.LIST_ITEM_EDITABLE_SINGLE_LINE,
                                 modifier = Modifier.fillMaxWidth(),
                                 persist = viewModel::setRoomAvatar,
@@ -276,27 +289,19 @@ fun RoomDetailsScreen(
                                     horizontalArrangement = Dimens.horizontalArrangement,
                                 ) {
                                     NetworkBadge(chat)
-                                    Text(chat.chatLabel())
+                                    Text(chat.chatLabel(aliasName))
                                 }
                             }
                         }
-                        // Editable private room name override
                         item {
-                            EditableText(
-                                "$viewModelKey/roomNamePrivate",
-                                currentValue = info.privateRoomName?.let(EditTextValue::Plain),
-                                role = FocusRole.LIST_ITEM_EDITABLE_SINGLE_LINE,
-                                modifier = Modifier.fillMaxWidth(),
-                                renderColor = MaterialTheme.colorScheme.onSurface,
-                                style = MaterialTheme.typography.bodyLarge,
-                                persist = viewModel::setPrivateRoomName,
-                                header = {
-                                    RoomDetailsSectionHeader(
-                                        stringResource(Res.string.hint_room_name_private),
-                                        modifier = Modifier.padding(bottom = Dimens.listPaddingSmall),
-                                    )
+                            Column {
+                                RoomDetailsSectionHeader(stringResource(Res.string.hint_room_name_private))
+                                aliasName?.let { Text(it) }
+                                Text(info.name ?: info.id.value)
+                                TextButton(onClick = { editingAlias.value = true }) {
+                                    Text(stringResource(if (aliasName == null) Res.string.alias_set else Res.string.alias_edit))
                                 }
-                            )
+                            }
                         }
                         info.canonicalAlias?.let { alias ->
                             item {

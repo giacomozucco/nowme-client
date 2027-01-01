@@ -386,8 +386,8 @@ object DraftRepo {
             } catch (e: java.io.IOException) {
                 log.w("Could not read drafts.json", e)
                 null
-            } catch (e: IllegalArgumentException) {
-                log.w("Could not decode drafts.json", e)
+            } catch (_: IllegalArgumentException) {
+                log.w("Could not decode drafts.json")
                 null
             }
             records.orEmpty().forEach { record ->
@@ -422,10 +422,13 @@ object DraftRepo {
                     val draft = drafts[key]
                     val record = draft?.let { PersistedDraft.from(key, it) }
                     val history = SyncedDrafts.history[key] ?: return@mapNotNull record
+                    // An edit or reaction is not persisted: keep the text it set aside, an empty one would erase it everywhere.
+                    val aside = if (draft == null || draft.auxState.type == DraftType.TEXT || history.clearing) null else history.synced
                     record?.copy(history = history) ?: PersistedDraft(
                         key.sessionId.value, key.roomId.value, type = DraftType.TEXT,
-                        text = draft?.takeIf { it.auxState.type == DraftType.TEXT }?.textFieldState?.content?.text.orEmpty(),
-                        replyToEventId = draft?.takeIf { it.auxState.type == DraftType.TEXT }?.auxState?.inReplyTo?.eventId?.value,
+                        text = aside?.text ?: draft?.takeIf { it.auxState.type == DraftType.TEXT }?.textFieldState?.content?.text.orEmpty(),
+                        replyToEventId = if (aside != null) aside.reply
+                        else draft?.takeIf { it.auxState.type == DraftType.TEXT }?.auxState?.inReplyTo?.eventId?.value,
                         history = history,
                     )
                 }
@@ -501,6 +504,8 @@ object DraftRepo {
     }
 
     internal fun keepUnqueued(key: DraftKey, aux: DraftAuxState) {
+        // The caption went out with the first file.
+        lookupDraft(key)?.snapshot()?.takeIf { it.rawBody.isNotEmpty() }?.let { SyncedDrafts.sent(key, it) }
         val remaining = DraftStateWrapper(auxState = aux)
         repoState.update { current ->
             current.copy(drafts = (current.drafts + (key to remaining)).toPersistentMap())

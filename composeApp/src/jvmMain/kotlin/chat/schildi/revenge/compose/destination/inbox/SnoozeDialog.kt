@@ -22,7 +22,7 @@ import java.time.temporal.TemporalAdjusters
 
 @Composable
 fun snoozeEntry(ids: List<ScopedRoomId>, active: Boolean): ContextMenuCallbackEntry {
-    var open by remember(ids) { mutableStateOf(false) }
+    var open by remember(ids.toSet()) { mutableStateOf(false) }
     fun save(time: ZonedDateTime?) {
         open = false
         GlobalActionsScope.launch {

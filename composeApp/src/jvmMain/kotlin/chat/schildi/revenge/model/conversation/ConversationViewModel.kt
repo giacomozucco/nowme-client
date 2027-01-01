@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model.conversation
 
+import chat.schildi.revenge.model.withChatAlias
 import chat.schildi.revenge.model.userlist.isTechnical
 import chat.schildi.revenge.matrix.uploadError
 
@@ -1697,7 +1698,7 @@ class ConversationViewModel(
             return null
         }
         draft.bodyValidationError()?.let {
-            log.e("Refuse to send message with validation error: $it")
+            log.e("Refuse to send message with validation error")
             return null
         }
         return draft
@@ -1844,7 +1845,7 @@ class ConversationViewModel(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     override val windowTitle: StateFlow<ComposableStringHolder?> = combine(
-        roomInfo,
+        roomInfo.withChatAlias(sessionId),
         roomPreview,
         userProfile,
         roomMembersById,

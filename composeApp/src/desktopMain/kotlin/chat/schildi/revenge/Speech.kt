@@ -23,7 +23,7 @@ private var playback: Job? = null
 internal actual fun stopSpeech() {
     playback?.cancel()
     playback = null
-    reading.value = null
+    endReading()
 }
 
 @Composable
@@ -63,7 +63,7 @@ internal actual fun rememberSpeech(session: SessionId): (List<Reading>) -> Unit 
                 ensureActive()
                 JOptionPane.showMessageDialog(null, error)
             } finally {
-                if (isActive) reading.value = null
+                if (isActive) endReading()
             }
         }
     }

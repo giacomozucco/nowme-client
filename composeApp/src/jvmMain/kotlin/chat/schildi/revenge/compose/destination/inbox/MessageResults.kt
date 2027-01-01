@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.inbox
 
+import chat.schildi.revenge.model.chatAlias
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -90,7 +91,7 @@ private fun MessageResult(message: FoundMessage) {
     val primary = message.primaryRoom
     val displayRoom = primary ?: room
     val info = displayRoom.summary.info
-    val personName = info.privateRoomName ?: info.name ?: displayRoom.summary.roomId.value
+    val personName = info.chatAlias ?: info.name ?: displayRoom.summary.roomId.value
     val title = if (primary != null) {
         formatPersonWithNetwork(
             personName,
@@ -124,7 +125,7 @@ private fun MessageResult(message: FoundMessage) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val roomName = room.summary.info.privateRoomName ?: room.summary.info.name
+            val roomName = room.summary.info.chatAlias ?: room.summary.info.name
             val sender = if (message.isOwn) stringResource(Res.string.search_you)
             else message.sender.takeIf { it != personName && it != roomName }
             Text(

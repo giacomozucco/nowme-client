@@ -1,5 +1,9 @@
 package chat.schildi.revenge.compose.destination.inbox
 
+import chat.schildi.revenge.compose.components.ContextMenuCallbackEntry
+import chat.schildi.revenge.actions.ActionResult
+import shire.res.generated.resources.alias_set
+import shire.res.generated.resources.alias_edit
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.Archive
@@ -66,8 +70,15 @@ import kotlin.uuid.Uuid
 
 @Composable
 fun ScopedRoomSummary.contextMenu(
-    inboxViewModel: InboxViewModel, focusId: Uuid, person: PersonChats, open: (ScopedRoomId, Boolean) -> Unit,
+    inboxViewModel: InboxViewModel, focusId: Uuid, person: PersonChats, openAlias: (ScopedRoomId) -> Unit, open: (ScopedRoomId, Boolean) -> Unit,
 ): ImmutableList<ContextMenuEntry> {
+    val aliasEntry = ContextMenuCallbackEntry(
+        (if (person.alias == null) Res.string.alias_set else Res.string.alias_edit).toStringHolder(),
+        action = {
+            openAlias(person.primary.key)
+            ActionResult.Success()
+        },
+    )
     val merge = person.chats.firstOrNull { it.mergeable }?.let { contactEntry(it.key, false, open) }
     val split = if (person.isMerged) person.chats.firstOrNull {
         it.summary.info.currentUserMembership == CurrentUserMembership.JOINED
@@ -103,6 +114,7 @@ fun ScopedRoomSummary.contextMenu(
                 enabled = PendingAction.RoomLeave(summary.roomId).isAllowed(),
                 keyboardShortcut = Key.R,
             ),
+            aliasEntry,
             merge, split,
             enterCommandModeContextMenuAction(),
         ).toPersistentList()
@@ -126,6 +138,7 @@ fun ScopedRoomSummary.contextMenu(
         listOfNotNull(
             *chat.schildi.revenge.compose.components.triageEntries(key, person = person),
             snoozeEntry(person.chats.map { it.key }, person.snoozedUntil(snoozes) != null),
+            aliasEntry,
             merge, split,
             importanceEntry(conversation = false, chats = person.chats),
             ContextMenuActionEntry(
@@ -212,7 +225,7 @@ fun ScopedRoomSummary.contextMenu(
                 keyboardShortcut = Key.N,
             ),
             ContextMenuActionEntry(
-                if (person.isMerged) Res.string.merged_leave.toStringHolder(chatLabel().toStringHolder())
+                if (person.isMerged) Res.string.merged_leave.toStringHolder(chatLabel(person.alias).toStringHolder())
                 else Res.string.action_leave.toStringHolder(),
                 rememberVectorPainter(Icons.Default.MeetingRoom),
                 Action.Room.Leave,

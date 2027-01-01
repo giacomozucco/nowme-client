@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.conversation
 
+import chat.schildi.revenge.compose.destination.inbox.currentChatAlias
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -208,6 +209,7 @@ fun ReplyThreadScreen(
     val loadFailed by viewModel.loadFailed.collectAsState()
     val threadState = viewModel.state.collectAsState().value
     val roomInfo = viewModel.roomInfo.collectAsState().value
+    val roomName = currentChatAlias(viewModel.sessionId, viewModel.roomInfo) ?: roomInfo?.name
     val roomMembersById = viewModel.roomMembersById.collectAsState().value
     val roomPermissions = viewModel.roomPermissions.collectAsState().value
     val timestampSettings = viewModel.timestampSettings.collectAsState().value
@@ -282,7 +284,7 @@ fun ReplyThreadScreen(
                         val count = pluralStringResource(Res.plurals.reply_thread_count, replyCount, replyCount)
                         val suffix = if (threadState?.mayHaveMoreReplies == true) "+" else ""
                         Text(if (focusIndex < 0) title else "$title · $count$suffix", style = MaterialTheme.typography.titleMedium)
-                        roomInfo?.name?.let {
+                        roomName?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }

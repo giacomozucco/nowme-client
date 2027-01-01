@@ -21,6 +21,7 @@ import io.element.android.libraries.matrix.api.roomlist.LatestEventValue
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter
 import io.element.android.libraries.matrix.api.roomlist.ScSdkInboxSettings
 import io.element.android.libraries.matrix.api.roomlist.ScSdkRoomSortOrder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -82,6 +83,8 @@ class RoomListDataSource(
                 combinedSessions.value.forEach {
                     try {
                         it.client.roomListService.allRooms.rebuildSummaries()
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         log.e("Failed to rebuild summaries for ${it.client.sessionId}", e)
                     }
@@ -138,6 +141,8 @@ class RoomListDataSource(
             it.forEach {
                 try {
                     it.client.roomListService.allRooms.updateSettings(RoomListFilter.All(emptyList()), settings)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     log.e("Failed to update settings for ${it.client.sessionId}", e)
                 }

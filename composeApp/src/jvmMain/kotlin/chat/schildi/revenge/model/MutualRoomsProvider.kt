@@ -53,7 +53,7 @@ class MutualRoomsProvider(
                 client.getRoom(roomId)?.roomInfoFlow
             } ?: return@flatMapLatest flowOf(null)
         combine(roomInfoFlows) { infos ->
-            infos.sortedWith(
+            infos.map { it.copy(privateRoomName = it.aliasFor(sessionId)) }.sortedWith(
                 compareBy(
                     // Show rooms with name first
                     { it.name == null },

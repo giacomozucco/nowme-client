@@ -133,7 +133,11 @@ internal fun resolvePrimaryRoom(
     people: Map<SessionId, List<MergedPerson>>,
 ): ScopedRoomSummary? {
     val person = people[room.sessionId]?.firstOrNull { room.summary.roomId.value in it.rooms } ?: return null
-    return person.roomIds.firstNotNullOfOrNull { byId[room.sessionId to it] }
+    val chats = person.roomIds.mapNotNull { byId[room.sessionId to it] }
+    val primary = chats.firstOrNull() ?: return null
+    val alias = chats.map { it.summary.info }.firstAlias() ?: return primary
+    val summary = primary.summary
+    return primary.copy(summary = summary.copy(info = summary.info.copy(privateRoomName = alias)))
 }
 
 private fun MessageSearchResult.toFoundMessage(

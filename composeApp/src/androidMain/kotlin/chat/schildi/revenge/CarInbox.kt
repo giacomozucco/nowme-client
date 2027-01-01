@@ -29,6 +29,7 @@ import chat.schildi.revenge.model.MergedChats
 import chat.schildi.revenge.model.PersonChats
 import chat.schildi.revenge.model.RevengeRoomListDataSource
 import chat.schildi.revenge.model.ScopedRoomSummary
+import chat.schildi.revenge.model.archived
 import chat.schildi.revenge.model.groupByPerson
 import chat.schildi.revenge.notification.AndroidNotifier
 import chat.schildi.revenge.preferences.RevengePrefs
@@ -107,8 +108,8 @@ private class CarInboxScreen(context: CarContext) : Screen(context) {
                 val (rooms, people) = roomsAndPeople
                 val updated = withContext(Dispatchers.Default) {
                     rooms.filter {
-                        it.sessionId.value !in hidden && !it.summary.info.isSpace && !it.summary.info.isLowPriority
-                    }.groupByPerson(people).take(MAX_CHATS).map { chat(it, hideText) }
+                        it.sessionId.value !in hidden && !it.summary.info.isSpace
+                    }.groupByPerson(people).filterNot { it.archived }.take(MAX_CHATS).map { chat(it, hideText) }
                 }
                 if (updated.map { it.shown } != chats?.map { it.shown }) {
                     chats = updated
@@ -121,9 +122,9 @@ private class CarInboxScreen(context: CarContext) : Screen(context) {
     private suspend fun chat(person: PersonChats, hideText: Boolean): Chat {
         val primary = person.primary
         val latest = person.latest
-        val primaryInfo = primary.summary.info
+
         val latestInfo = latest.summary.info
-        val name = (primaryInfo.privateRoomName ?: primaryInfo.name ?: primary.summary.roomId.value).take(120).ifBlank { "?" }
+        val name = person.displayName.take(120).ifBlank { "?" }
         val latestEvent = latest.summary.latestEvent
         val profile = when (latestEvent) {
             is LatestEventValue.Remote -> latestEvent.senderProfile
@@ -210,6 +211,7 @@ private class CarInboxScreen(context: CarContext) : Screen(context) {
         // Not tied to the screen: a dictated reply must be sent even if the driver switches app.
         scope.launch {
             runCatching { block() }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
                 log.e("Failed to $what from the car", it)
                 val error = getString(if (what == "reply") Res.string.hint_send_error else Res.string.hint_sync_state_error)
                 withContext(Dispatchers.Main) {

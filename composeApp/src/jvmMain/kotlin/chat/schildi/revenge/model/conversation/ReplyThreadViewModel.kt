@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model.conversation
 
+import chat.schildi.revenge.model.withChatAlias
 import chat.schildi.revenge.model.userlist.isTechnical
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.LinkAnnotation
@@ -697,9 +698,9 @@ class ReplyThreadViewModel(
     }.flowOn(Dispatchers.Default)
         .stateIn(loadingScope, SharingStarted.Lazily, null)
 
-    override val windowTitle: StateFlow<ComposableStringHolder?> = roomInfo.map { info ->
+    override val windowTitle: StateFlow<ComposableStringHolder?> = roomInfo.withChatAlias(sessionId).map { info ->
         val threadLabel = Res.string.reply_thread_title.toStringHolder()
-        val roomName = info?.name?.takeIf { it.isNotBlank() }
+        val roomName = info?.privateRoomName ?: info?.name?.takeIf { it.isNotBlank() }
         if (roomName != null) {
             Res.string.dual_title_format_colon.toStringHolder(threadLabel, roomName.toStringHolder())
         } else {

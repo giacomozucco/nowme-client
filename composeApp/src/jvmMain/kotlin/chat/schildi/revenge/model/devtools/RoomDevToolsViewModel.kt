@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model.devtools
 
+import chat.schildi.revenge.model.withChatAlias
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -128,7 +129,7 @@ class RoomDevToolsViewModel(
         peekRoom = { roomFlow.value },
     )
 
-    override val windowTitle = roomInfo.map { info ->
+    override val windowTitle = roomInfo.withChatAlias(sessionId).map { info ->
         windowTitle(
             roomId = roomId,
             sessionId = sessionId,

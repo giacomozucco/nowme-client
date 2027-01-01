@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.inbox
 
+import chat.schildi.revenge.model.groupByPerson
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,13 +47,15 @@ internal fun NetworkBadge(chat: ScopedRoomSummary) {
         sessionId = chat.sessionId, contentDescription = name)
 }
 
-private fun ScopedRoomSummary.label(matrix: String): String {
+private fun ScopedRoomSummary.label(matrix: String, alias: String? = null): String {
     val info = summary.info
-    return "${info.privateRoomName ?: info.name ?: key.roomId.value} (${info.networkLabel(matrix)})"
+    val original = info.name ?: key.roomId.value
+    val name = if (alias == null || alias == original) original else "$alias · $original"
+    return "$name (${info.networkLabel(matrix)})"
 }
 
 @Composable
-internal fun ScopedRoomSummary.chatLabel() = label(stringResource(Res.string.merged_network_matrix))
+internal fun ScopedRoomSummary.chatLabel(alias: String? = null) = label(stringResource(Res.string.merged_network_matrix), alias)
 
 internal fun contactEntry(
     source: ScopedRoomId, separate: Boolean, open: (ScopedRoomId, Boolean) -> Unit,
@@ -75,6 +78,9 @@ fun ContactMergeDialog(source: ScopedRoomId, separate: Boolean, close: () -> Uni
                 (if (separate) it.summary.info.currentUserMembership == CurrentUserMembership.JOINED else it.mergeable)
         }
     }
+    val aliases = remember(rooms, people) {
+        rooms.groupByPerson(people).flatMap { person -> person.chats.map { it.key to person.alias } }.toMap()
+    }
     val groups = people[source.sessionId].orEmpty()
     val own = groups.firstOrNull { source.roomId.value in it.rooms }
     val candidates = remember(chats, own) {
@@ -92,7 +98,7 @@ fun ContactMergeDialog(source: ScopedRoomId, separate: Boolean, close: () -> Uni
     val other = groups.firstOrNull { target != null && target.roomId.value in it.rooms }
     fun names(id: ScopedRoomId, group: MergedPerson?) =
         (group?.roomIds ?: listOf(id.roomId)).joinToString { room ->
-            chats.firstOrNull { it.key.roomId == room }?.label(matrix) ?: room.value
+            chats.firstOrNull { it.key.roomId == room }?.let { it.label(matrix, aliases[it.key]) } ?: room.value
         }
     val chosen = candidates.firstOrNull { it.key == target }
     val unavailable = (target != null && groups != confirmedGroups) || chats.none { it.key == source } || (separate && own == null) ||
@@ -105,9 +111,9 @@ fun ContactMergeDialog(source: ScopedRoomId, separate: Boolean, close: () -> Uni
             when {
                 busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 failure != null || unavailable -> Text(failure ?: changed)
-                chosen == null -> ContactPicker(candidates, matrix, close) { selected = it }
+                chosen == null -> ContactPicker(candidates, aliases, matrix, close) { selected = it }
                 else -> Text(
-                    if (separate) stringResource(Res.string.merged_split_question, chosen.label(matrix))
+                    if (separate) stringResource(Res.string.merged_split_question, chosen.label(matrix, aliases[chosen.key]))
                     else stringResource(Res.string.merged_question, names(source, own), names(chosen.key, other)),
                     Modifier.verticalScroll(rememberScrollState()),
                 )
@@ -134,10 +140,10 @@ fun ContactMergeDialog(source: ScopedRoomId, separate: Boolean, close: () -> Uni
 }
 
 @Composable
-private fun ContactPicker(chats: List<ScopedRoomSummary>, matrix: String, close: () -> Unit, select: (ScopedRoomId) -> Unit) {
+private fun ContactPicker(chats: List<ScopedRoomSummary>, aliases: Map<ScopedRoomId, String?>, matrix: String, close: () -> Unit, select: (ScopedRoomId) -> Unit) {
     var query by remember { mutableStateOf("") }
-    val targets = remember(chats, matrix) {
-        chats.mapNotNull { chat -> chat.forwardTarget()?.copy(name = chat.label(matrix)) }
+    val targets = remember(chats, aliases, matrix) {
+        chats.mapNotNull { chat -> chat.forwardTarget()?.copy(name = chat.label(matrix, aliases[chat.key])) }
     }
     val visible = remember(targets, query) {
         val matches = targets.matchingTargets(query).mapTo(hashSetOf()) { it.key }
@@ -173,7 +179,7 @@ private fun ContactPicker(chats: List<ScopedRoomSummary>, matrix: String, close:
                     modifier = Modifier.clickable { select(chat.key) },
                     colors = ListItemDefaults.colors(containerColor = if (cursor == index)
                         MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface),
-                    headlineContent = { Text(chat.label(matrix)) },
+                    headlineContent = { Text(chat.label(matrix, aliases[chat.key])) },
                     leadingContent = { NetworkBadge(chat) },
                 )
             }

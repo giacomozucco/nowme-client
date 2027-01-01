@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model.conversation
 
+import chat.schildi.revenge.model.chatAlias
 import chat.schildi.revenge.UiState
 import chat.schildi.revenge.model.MergedPerson
 import chat.schildi.revenge.model.ScopedRoomKey
@@ -87,7 +88,7 @@ internal fun List<ScopedRoomSummary>.forwardEntries(
             )
         } else {
             val primaryInfo = person.primary.summary.info
-            val personName = primaryInfo.privateRoomName ?: primaryInfo.name ?: person.primary.summary.roomId.value
+            val personName = person.displayName
             val personAvatar = primaryInfo.avatarUrl ?: primaryInfo.heroes.singleOrNull()?.avatarUrl
             val networks = distinctNetworkLabels(
                 person.chats.map { it.summary.info.networkLabel(matrixLabel) },
@@ -119,7 +120,7 @@ internal fun ScopedRoomSummary.forwardTarget(): ForwardTarget? {
     val info = summary.info
     if (info.isSpace || info.currentUserMembership != CurrentUserMembership.JOINED) return null
     val network = info.bridgeState.firstOrNull()?.protocol?.displayName
-    return ForwardTarget(key, info.privateRoomName ?: info.name ?: summary.roomId.value,
+    return ForwardTarget(key, info.chatAlias ?: info.name ?: summary.roomId.value,
         listOfNotNull(network, sessionId.value).joinToString(" · "),
         info.avatarUrl ?: info.heroes.singleOrNull()?.avatarUrl,
         listOfNotNull(info.name, info.rawName) + info.heroes.flatMap { listOfNotNull(it.displayName, it.userId.value) })

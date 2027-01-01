@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model
 
+import com.beeper.android.messageformat.markdown.MatrixMarkdownContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -30,10 +31,27 @@ class SyncedDraftsTest {
     }
     @Test fun attachment() = assertEquals(DraftAction.KEEP, decide(body = null))
     @Test fun ownEcho() = assertEquals(DraftAction.KEEP, decide(incoming = last))
+    @Test fun closingEditDoesNotRestoreCachedDraftAfterSend() {
+        val cleared = state.copy(synced = last.copy(id = "clear", text = "", time = 15000), previousId = last.id)
+        fun resume(history: DraftHistory, cached: RemoteDraft) =
+            decideDraft(DraftBody(), history, cached, 20000, "here", encrypted = false, resumed = true)
+        assertEquals(DraftAction.KEEP, resume(cleared, last))
+        assertEquals(DraftAction.APPLY, resume(state, last))
+        assertEquals(DraftAction.APPLY, resume(cleared, remote.copy(time = 19000)))
+    }
     @Test fun afterSend() {
         val cleared = state.copy(synced = last.copy(text = ""), sent = remote.text)
         assertEquals(DraftAction.PUSH, decide(DraftBody(), cleared))
         assertEquals(DraftAction.PUSH, decide(DraftBody(), DraftHistory(clearing = true), null))
+    }
+    @Test fun sentCaptionClearsTextTypedBeforeAttaching() {
+        fun sent(type: DraftType) = state.afterSent(
+            DraftValue(DraftAuxState(type), MatrixMarkdownContent("local and more", emptyList())), 15000)
+        val kept = setOf(DraftType.EDIT, DraftType.EDIT_CAPTION, DraftType.REACTION, DraftType.CUSTOM_STATE_EVENT)
+        val cleared = requireNotNull(sent(DraftType.ATTACHMENT))
+        assertEquals(DraftAction.PUSH, decide(DraftBody(), cleared, last))
+        assertEquals(DraftAction.PUSH, decide(DraftBody(), cleared, remote))
+        DraftType.entries.forEach { assertEquals(cleared.takeIf { _ -> it !in kept }, sent(it), it.name) }
     }
     @Test fun remoteClear() = assertEquals(DraftAction.APPLY, decide(incoming = remote.copy(text = "", reply = null)))
     @Test fun encrypted() = assertEquals(DraftAction.KEEP, decide(encrypted = true))

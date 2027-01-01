@@ -1,7 +1,5 @@
 package chat.schildi.revenge.model
 
-import chat.schildi.matrixsdk.ROOM_ACCOUNT_DATA_PERSONAL_ROOM_NAME
-import chat.schildi.matrixsdk.RoomNamePrivateContent
 import chat.schildi.revenge.GlobalActionsScope
 import chat.schildi.revenge.actionReason
 import org.jetbrains.compose.resources.getString
@@ -48,7 +46,6 @@ import io.element.android.libraries.matrix.api.room.powerlevels.UserRoleChange
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -249,12 +246,13 @@ class RoomActionProvider(
             }
             Action.Room.Leave -> {
                 val info = room.info()
+                val displayName = info.aliasFor(sessionId) ?: info.name
                 val isInvite = info.currentUserMembership == CurrentUserMembership.INVITED
                 context.withCriticalActionConfirmationSuspend(
                     prompt = if (isInvite) {
                         StringResourceHolder(Res.string.action_reject_room_invite_prompt)
                     } else {
-                        (if (person == null) info.name else "${info.name.orEmpty()} (${info.networkLabel(getString(Res.string.merged_network_matrix))})")?.let {
+                        (if (person == null) displayName else "${displayName.orEmpty()} (${info.networkLabel(getString(Res.string.merged_network_matrix))})")?.let {
                             StringResourceHolder(Res.string.action_leave_room_prompt, it.toStringHolder())
                         } ?: Res.string.action_leave_unnamed_room_prompt.toStringHolder()
                     },
@@ -365,20 +363,8 @@ class RoomActionProvider(
                 val name = args.firstOrNull() ?: ""
                 joinedRoom.setName(name).toActionResult()
             }
-            Action.Room.SetPrivateRoomName -> {
-                val name = args.firstOrNull() ?: ""
-                val client = peekClient() ?: return ActionResult.Failure("Client not ready")
-                val content = if (name.isBlank()) {
-                    "{}"
-                } else {
-                    Json.encodeToString(RoomNamePrivateContent(name))
-                }
-                client.setRoomAccountData(
-                    roomId,
-                    ROOM_ACCOUNT_DATA_PERSONAL_ROOM_NAME,
-                    content,
-                ).toActionResult()
-            }
+            Action.Room.SetPrivateRoomName ->
+                ScopedRoomKey(sessionId, roomId).saveAlias(args.firstOrNull().orEmpty()).toActionResult()
             Action.Room.SetRoomTopic -> {
                 val joinedRoom = (room as? JoinedRoom) ?: return ActionResult.Inapplicable
                 val topic = args.firstOrNull() ?: ""
@@ -479,7 +465,7 @@ class RoomActionProvider(
                 val reason = args.firstOrNull()
                 context.withCriticalActionConfirmationSuspend(
                     prompt = Res.string.action_report_room_prompt.toStringHolder(
-                        (room.info().name ?: roomId.value).toStringHolder()
+                        room.info().let { it.aliasFor(sessionId) ?: it.name ?: roomId.value }.toStringHolder()
                     ),
                     confirmText = Res.string.action_report.toStringHolder(),
                     scope = GlobalActionsScope,
@@ -559,7 +545,7 @@ class RoomActionProvider(
 
     private suspend fun addRoomToSpace(context: ActionContext, space: BaseRoom, room: BaseRoom): ActionResult {
         val spaceName = (space.info().name ?: space.roomId.value).toStringHolder()
-        val roomName = (room.info().name ?: room.roomId.value).toStringHolder()
+        val roomName = room.info().let { it.aliasFor(sessionId) ?: it.name ?: room.roomId.value }.toStringHolder()
         return context.runWithMessage(
             messageId = "addRoomToSpace/${space.roomId}/${room.roomId}",
             start = StringResourceHolder(Res.string.toast_adding_to_space, roomName, spaceName),
@@ -578,7 +564,7 @@ class RoomActionProvider(
 
     private suspend fun removeRoomFromSpace(context: ActionContext, space: BaseRoom, room: BaseRoom): ActionResult {
         val spaceName = (space.info().name ?: space.roomId.value).toStringHolder()
-        val roomName = (room.info().name ?: room.roomId.value).toStringHolder()
+        val roomName = room.info().let { it.aliasFor(sessionId) ?: it.name ?: room.roomId.value }.toStringHolder()
         return context.runWithMessage(
             messageId = "removeRoomFromSpace/${space.roomId}/${room.roomId}",
             start = StringResourceHolder(Res.string.toast_removing_from_space, roomName, spaceName),
@@ -645,6 +631,19 @@ internal suspend fun importanceResult(action: suspend () -> Result<Unit>): Resul
 
 internal suspend fun BaseRoom.setArchived(value: Boolean?) = transition(false, value, null) {}
 
+internal inline fun nextNormalMark(
+    favorite: Boolean,
+    value: Boolean,
+    undo: NormalUndo?,
+    old: NormalMark?,
+    boundary: () -> NormalMark,
+): NormalMark? = when {
+    undo != null -> undo.mark
+    favorite && !value -> boundary()
+    favorite && value -> null
+    else -> old
+}
+
 private suspend fun BaseRoom.transition(
     favorite: Boolean, requested: Boolean?, undo: NormalUndo?, committed: (NormalUndo) -> Unit,
 ): Result<Unit> {
@@ -665,15 +664,10 @@ private suspend fun BaseRoom.transition(
                 ?: before.isFavorite)
         } else !before.isLowPriority
         val normal = favorite && !value && undo == null
-        val mark = when {
-            undo != null -> undo.mark
-            normal -> {
-                val latest = client.roomListService.allRooms.summaries.replayCache.lastOrNull()
-                    ?.firstOrNull { it.roomId == roomId } ?: room?.summary
-                normalBoundary(latest?.latestEventTimestamp, client.latestId(key))
-            }
-            value -> null
-            else -> old
+        val mark = nextNormalMark(favorite, value, undo, old) {
+            val latest = client.roomListService.allRooms.summaries.replayCache.lastOrNull()
+                ?.firstOrNull { it.roomId == roomId } ?: room?.summary
+            normalBoundary(latest?.latestEventTimestamp, client.latestId(key))
         }
         val unread = undo?.unread ?: if (normal) false else before.isMarkedUnread
         val clearOther = undo == null && value && (if (favorite) before.isLowPriority else before.isFavorite)

@@ -161,6 +161,8 @@ fun InboxScreen(
 
     val previews by DraftRepo.inboxDrafts.collectAsState(emptyMap())
     val drafts by DraftRepo.threadsWithDrafts.collectAsState(persistentMapOf())
+    var aliasRoom by remember { mutableStateOf<ScopedRoomId?>(null) }
+    aliasRoom?.let { AliasDialog(it) { aliasRoom = null } }
     var contact by remember { mutableStateOf<Pair<ScopedRoomId, Boolean>?>(null) }
     contact?.let { (source, separate) -> ContactMergeDialog(source, separate) { contact = null } }
     FocusContainer(
@@ -372,6 +374,7 @@ fun InboxScreen(
                                 InboxRow(
                                     viewModel,
                                     person,
+                                    openAlias = { aliasRoom = it },
                                     openContact = { source, separate -> contact = source to separate },
                                     user = remember(accounts) { accounts?.get(room.sessionId)?.user },
                                     needsAccountDisambiguation = needsDisambiguation,

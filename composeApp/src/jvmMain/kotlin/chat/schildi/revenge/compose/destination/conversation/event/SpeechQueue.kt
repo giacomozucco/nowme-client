@@ -34,6 +34,11 @@ internal fun beginReading(item: Reading) {
     reading.value = item
 }
 
+internal fun endReading() {
+    reading.value = null
+    readingStart.value = null
+}
+
 internal fun isReading(item: Reading) = reading.value != null &&
     (reading.value == item || readingStart.value == item)
 

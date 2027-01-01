@@ -285,7 +285,7 @@
     <string name="hint_not_encrypted">Not encrypted</string>
     <string name="hint_encrypted">Encrypted</string>
     <string name="hint_room_name">Name</string>
-    <string name="hint_room_name_private">Personal room name override</string>
+    <string name="hint_room_name_private">Alias (only you see it)</string>
     <string name="hint_topic">Topic</string>
     <string name="hint_room_id">Room ID</string>
     <string name="hint_room_type">Room type</string>

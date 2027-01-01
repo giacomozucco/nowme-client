@@ -171,9 +171,7 @@ private const val UNDO_MILLIS = 5_000L
 
 internal fun PersonChats.triageInfo(): RoomInfo {
     val info = latest.summary.info
-    if (!isMerged) return info
-    val naming = primary.summary.info
-    return info.copy(name = naming.privateRoomName ?: naming.name ?: primary.key.roomId.value)
+    return info.copy(name = alias ?: if (isMerged) primary.summary.info.name ?: primary.key.roomId.value else info.name)
 }
 
 private fun PersonChats.cancelPendingSwipe() {
@@ -192,7 +190,7 @@ private fun askUnlessUndone(person: PersonChats, target: String, action: Request
     GlobalActionsScope.launch {
         kotlinx.coroutines.withTimeoutOrNull(UNDO_MILLIS) { request.undone.await() }
         pendingRequests.update { it - request }
-        if (request.undone.complete(Unit)) ask(key, target, action, label, info, null)
+        if (request.undone.complete(Unit)) ask(key, target, action, label, person.latest.summary.info, null)
     }
 }
 
@@ -239,7 +237,7 @@ fun triageEntries(key: ScopedRoomId, person: PersonChats? = null, event: String?
         val label = stringResource(request.label)
         ContextMenuCallbackEntry(request.label.toStringHolder(), rememberVectorPainter(request.icon), action = {
             person?.cancelPendingSwipe()
-            ask(key, target, request, label, person?.triageInfo(), event)
+            ask(key, target, request, label, person?.latest?.summary?.info, event)
             ActionResult.Success()
         })
     }.toTypedArray()

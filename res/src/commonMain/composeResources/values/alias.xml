@@ -1,0 +1,8 @@
+<resources>
+    <string name="alias_set">Set alias</string>
+    <string name="alias_edit">Edit alias</string>
+    <string name="alias_remove">Remove alias</string>
+    <string name="alias_save">Save</string>
+    <string name="alias_cancel">Cancel</string>
+    <string name="alias_failed">Could not update all chats. Some changes may have been saved. Try again.</string>
+</resources>

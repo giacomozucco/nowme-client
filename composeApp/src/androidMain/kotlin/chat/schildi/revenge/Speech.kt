@@ -58,9 +58,9 @@ private object Speech {
 
     private var remaining = emptyList<Reading>()
 
-    fun stop(item: Reading): Boolean {
+    fun stop(item: Reading, continuing: Boolean = false): Boolean {
         val same = isReading(item)
-        reading.value = null
+        if (!continuing) endReading()
         remaining = emptyList()
         playback?.cancel()
         playback = null
@@ -71,12 +71,12 @@ private object Speech {
     }
 
     fun start(context: Context, session: SessionId, base: String, queue: List<Reading>, error: String, continuing: Boolean = false) {
-        stop(queue.first())
+        stop(queue.first(), continuing)
         remaining = queue.drop(1)
         if (continuing) reading.value = queue.first() else beginReading(queue.first())
         val text = queue.first().text
         fun advance() {
-            if (remaining.isEmpty()) reading.value = null
+            if (remaining.isEmpty()) endReading()
             else start(context, session, base, remaining, error, continuing = true)
         }
         val language = if (italian.containsMatchIn(text)) "it" else "en"
@@ -124,7 +124,10 @@ private object Speech {
                         if (engine === reader) {
                             reader.shutdown()
                             engine = null
-                            if (!failed) advance() else reading.value = null
+                            if (!failed) advance() else {
+                                remaining = emptyList()
+                                endReading()
+                            }
                             if (failed) Toast.makeText(context, error, Toast.LENGTH_LONG).show()
                         }
                     }
@@ -143,7 +146,8 @@ private object Speech {
                     }) {
                     reader.shutdown()
                     engine = null
-                    reading.value = null
+                    remaining = emptyList()
+                    endReading()
                     Toast.makeText(context, error, Toast.LENGTH_LONG).show()
                 }
             }

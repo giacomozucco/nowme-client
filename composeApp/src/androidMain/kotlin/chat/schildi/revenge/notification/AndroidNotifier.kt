@@ -13,6 +13,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.service.notification.StatusBarNotification
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -66,6 +67,7 @@ import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageT
 import io.element.android.libraries.matrix.ui.media.animated.allowAnimatedImageDecoding
 import io.element.android.libraries.matrixmedia.api.MediaRequestData
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -75,6 +77,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.getString
 import shire.res.generated.resources.Res
@@ -177,6 +180,10 @@ object AndroidNotifier {
         }
     }
 
+    private fun StatusBarNotification.matchesRoom(notificationId: Int, session: String, room: String) =
+        id == notificationId && notification.extras.getString(EXTRA_SESSION_ID) == session &&
+            notification.extras.getString(EXTRA_ROOM_ID) == room
+
     suspend fun notifyMessage(
         id: NotificationId.Event,
         data: NotificationData,
@@ -191,7 +198,7 @@ object AndroidNotifier {
         val hideText = RevengePrefs.getSetting(ScPrefs.HIDE_NOTIFICATION_TEXT)
         val existingNotification = if (hideText) null else runCatching {
             notificationManager.activeNotifications
-                .firstOrNull { it.id == notificationId }
+                .firstOrNull { it.matchesRoom(notificationId, id.sessionId.value, id.roomId.value) }
                 ?.notification
         }.onFailure {
             log.w("Failed to inspect active notifications", it)
@@ -216,7 +223,8 @@ object AndroidNotifier {
             .setName(id.sessionId.value)
             .build()
 
-        val senderName = data.getDisambiguatedDisplayName(data.senderId)
+        val senderName = roomTitle?.takeIf { data.isDirect && merged.hasAlias }
+            ?: data.getDisambiguatedDisplayName(data.senderId)
         val sender = Person.Builder()
             .setKey(data.senderId.value)
             .setName(senderName)
@@ -249,8 +257,9 @@ object AndroidNotifier {
             return NotificationCompat.MessagingStyle.Message(text, data.timestamp, sender)
         }
 
+        val added = mutableListOf<NotificationCompat.MessagingStyle.Message>()
         if (hideText) {
-            messagingStyle.addMessage(NotificationCompat.MessagingStyle.Message(plainMessageText, data.timestamp, sender))
+            added.add(NotificationCompat.MessagingStyle.Message(plainMessageText, data.timestamp, sender))
         } else when (val content = data.content) {
             is NotificationContent.MessageLike.RoomMessage -> {
                 when (val messageType = content.messageType) {
@@ -276,7 +285,7 @@ object AndroidNotifier {
                             )
 
                         // Media message
-                        messagingStyle.addMessage(
+                        added.add(
                             textMessage(AttachmentFormatMode.FilenameOrFallback).apply {
                                 messageMedia?.let { (uri, mimeType) ->
                                     setData(mimeType, uri)
@@ -286,7 +295,7 @@ object AndroidNotifier {
 
                         // Caption message needs to be separate to be rendered
                         if (!messageType.caption.isNullOrBlank()) {
-                            messagingStyle.addMessage(textMessage(AttachmentFormatMode.Caption))
+                            added.add(textMessage(AttachmentFormatMode.Caption))
                         }
                     }
                     is VideoMessageType -> {
@@ -305,7 +314,7 @@ object AndroidNotifier {
                             }
 
                         // Media message
-                        messagingStyle.addMessage(
+                        added.add(
                             textMessage(AttachmentFormatMode.FilenameOrFallback).apply {
                                 messageMedia?.let { (uri, mimeType) ->
                                     setData(mimeType, uri)
@@ -315,32 +324,33 @@ object AndroidNotifier {
 
                         // Caption message needs to be separate to be rendered
                         if (!messageType.caption.isNullOrBlank()) {
-                            messagingStyle.addMessage(textMessage(AttachmentFormatMode.Caption))
+                            added.add(textMessage(AttachmentFormatMode.Caption))
                         }
                     }
                     is MessageTypeWithAttachment -> {
                         // To make it clear this is an attachment, render both caption (if exists) and filename/fallback
                         if (messageType.caption.isNullOrBlank()) {
-                            messagingStyle.addMessage(textMessage())
+                            added.add(textMessage())
                         } else {
-                            messagingStyle.addMessage(textMessage(AttachmentFormatMode.FilenameOrFallback))
-                            messagingStyle.addMessage(textMessage(AttachmentFormatMode.Caption))
+                            added.add(textMessage(AttachmentFormatMode.FilenameOrFallback))
+                            added.add(textMessage(AttachmentFormatMode.Caption))
                         }
                     }
-                    else -> messagingStyle.addMessage(textMessage())
+                    else -> added.add(textMessage())
                 }
             }
-            else -> messagingStyle.addMessage(textMessage())
+            else -> added.add(textMessage())
         }
 
+        added.forEach { messagingStyle.addMessage(it) }
         // Track one event ID per added message, so we can look up by index.
         // Note that one event may cause multiple notifications to be added (e.g. for attachment captions).
         val previousEventIds =
             existingNotification?.extras?.getStringArrayList(EXTRA_EVENT_IDS)?.toList()
                 ?: emptyList()
         val eventIds = if (previousEventIds.size == previousMessageCount) {
-            previousEventIds +
-                    List(messagingStyle.messages.size - previousMessageCount) { data.eventId.value }
+            // MessagingStyle evicts the oldest entries when full, even if the size stays constant.
+            notificationEventIds(previousEventIds, data.eventId.value, added.size, messagingStyle.messages.size)
         } else {
             log.e { "Existing notification for $id has $previousMessageCount messages but tracks $previousEventIds event IDs" }
             previousEventIds + data.eventId.value
@@ -550,7 +560,10 @@ object AndroidNotifier {
         transient: Boolean,
     ) {
         if (transient) {
-            Toast.makeText(RevengeApplication.instance, data.message.renderSuspend(), Toast.LENGTH_LONG).show()
+            val text = data.message.renderSuspend()
+            withContext(Dispatchers.Main) {
+                Toast.makeText(RevengeApplication.instance, text, Toast.LENGTH_LONG).show()
+            }
         } else {
             notify(
                 id,
@@ -580,7 +593,7 @@ object AndroidNotifier {
         val manager = NotificationManagerCompat.from(context)
         val id = NotificationId.Room(SessionId(sessionId), RoomId(roomId)).androidNotificationId()
         runCatching {
-            val current = manager.activeNotifications.firstOrNull { it.id == id }?.notification ?: return
+            val current = manager.activeNotifications.firstOrNull { it.matchesRoom(id, sessionId, roomId) }?.notification ?: return
             if (current.extras.getStringArrayList(EXTRA_EVENT_IDS)?.lastOrNull() != eventId) return
             val updated = NotificationCompat.Builder(context, current)
                 .setOnlyAlertOnce(true)
@@ -594,7 +607,7 @@ object AndroidNotifier {
         val notificationManager = NotificationManagerCompat.from(RevengeApplication.instance)
         val notificationId = NotificationId.Room(SessionId(sessionId), RoomId(roomId)).androidNotificationId()
         val active = runCatching {
-            notificationManager.activeNotifications.firstOrNull { it.id == notificationId }
+            notificationManager.activeNotifications.firstOrNull { it.matchesRoom(notificationId, sessionId, roomId) }
         }.onFailure { failure ->
             log.w("Failed to inspect active notifications", failure)
         }.getOrNull() ?: return false
@@ -614,7 +627,7 @@ object AndroidNotifier {
         val notificationManager = NotificationManagerCompat.from(RevengeApplication.instance)
         val notificationId = NotificationId.Room(SessionId(sessionId), RoomId(roomId)).androidNotificationId()
         runCatching {
-            notificationManager.activeNotifications.firstOrNull { it.id == notificationId }
+            notificationManager.activeNotifications.firstOrNull { it.matchesRoom(notificationId, sessionId, roomId) }
         }.onFailure { failure ->
             log.w("Failed to inspect active notifications", failure)
         }.getOrNull() ?: return false
@@ -636,7 +649,7 @@ object AndroidNotifier {
 
         val notificationId = NotificationId.Room(SessionId(sessionId), RoomId(roomId)).androidNotificationId()
         val active = runCatching {
-            notificationManager.activeNotifications.firstOrNull { it.id == notificationId }
+            notificationManager.activeNotifications.firstOrNull { it.matchesRoom(notificationId, sessionId, roomId) }
         }.onFailure { failure ->
             log.w("Failed to inspect active notifications", failure)
         }.getOrNull() ?: return false

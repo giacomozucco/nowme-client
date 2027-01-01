@@ -4,8 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import chat.schildi.matrixsdk.ROOM_ACCOUNT_DATA_PERSONAL_ROOM_NAME
-import chat.schildi.matrixsdk.RoomNamePrivateContent
 import chat.schildi.revenge.Destination
 import chat.schildi.revenge.MessageFormatDefaults
 import chat.schildi.revenge.TitleProvider
@@ -236,7 +234,7 @@ class RoomDetailsViewModel(
     )
 
     override val windowTitle: StateFlow<ComposableStringHolder?> = combine(
-        roomInfo,
+        roomInfo.withChatAlias(sessionId),
         userProfile,
         ownUser,
     ) { info, user, roomUser ->
@@ -273,19 +271,7 @@ class RoomDetailsViewModel(
         }
     }
 
-    suspend fun setPrivateRoomName(name: String): Result<Unit> {
-        val client = client.value ?: return Result.failure(IllegalStateException("Client not ready"))
-        val content = if (name.isBlank()) {
-            "{}"
-        } else {
-            Json.encodeToString(RoomNamePrivateContent(name))
-        }
-        return client.setRoomAccountData(
-            roomId,
-            ROOM_ACCOUNT_DATA_PERSONAL_ROOM_NAME,
-            content,
-        )
-    }
+    suspend fun setPrivateRoomName(name: String) = ScopedRoomId(sessionId, roomId).saveAlias(name)
 
     suspend fun setRoomTopic(topic: String): Result<Unit> {
         val room = joinedRoom.value ?: return Result.failure(IllegalStateException("Room not joined"))

@@ -1,5 +1,8 @@
 package chat.schildi.revenge.model
 
+import chat.schildi.revenge.model.conversation.forwardEntries
+import chat.schildi.revenge.model.conversation.matchingEntries
+import kotlinx.coroutines.runBlocking
 import chat.schildi.revenge.compose.components.triageInfo
 import chat.schildi.revenge.compose.destination.inbox.RoomUnreadCounts
 import chat.schildi.revenge.compose.destination.inbox.plus
@@ -36,6 +39,54 @@ class MergedInboxTest {
 
     private fun chat(info: RoomInfo, time: Long) =
         ScopedRoomSummary(session, RoomSummary(info, LatestEventValue.None), null, activityTime = time)
+
+    @Test fun aliasUsesStoredOrderAndSkipsBlanks() {
+        val first = chat(info.copy(privateRoomName = "First"), 1)
+        val second = chat(info.copy(id = RoomId("!b:x"), privateRoomName = "Second"), 2)
+        val blank = chat(info.copy(privateRoomName = "  "), 1)
+        fun display(vararg chats: ScopedRoomSummary) = chats.toList().groupByPerson(groups).single().displayName
+        assertEquals("First", display(second, first))
+        assertEquals("Second", display(second, blank))
+        assertEquals("First", display(first))
+        assertEquals(info.name, display(blank))
+    }
+
+    @Test fun searchIncludesAliasAndOriginalNames() {
+        val primary = chat(info.copy(name = "Original"), 1)
+        val other = chat(info.copy(id = RoomId("!b:x"), name = "Other", privateRoomName = "Local"), 2)
+        for (rooms in listOf(listOf(other), listOf(other, primary))) {
+            val person = rooms.groupByPerson(groups).single()
+            val targets = rooms.forwardEntries(groups, "Network")
+            val terms = if (person.isMerged) listOf("local", "other", "original") else listOf("local", "other")
+            for (term in terms) {
+                assertEquals(0, person.searchRank(term))
+                assertEquals("Local", targets.matchingEntries(term).single().name)
+            }
+        }
+    }
+
+    @Test fun saveStopsOnPrimaryFailureAndReportsFailedCleanup() = runBlocking {
+        val ids = groups.getValue(session).single().roomIds + RoomId("!c:x")
+        val writes = mutableListOf<Pair<RoomId, String>>()
+        suspend fun save(value: String, fail: RoomId?) = writeAlias(ids, value) { id, name ->
+            writes.add(id to name)
+            if (id == fail) Result.failure(IllegalStateException()) else Result.success(Unit)
+        }
+        assertTrue(save("Local", ids.first()).isFailure)
+        assertEquals(listOf(ids.first() to "Local"), writes)
+        writes.clear()
+        assertTrue(save("Local", ids[1]).isFailure)
+        assertEquals(listOf(ids.first() to "Local", ids[1] to "", ids[2] to ""), writes)
+        writes.clear()
+        assertTrue(save("Local", null).isSuccess)
+        assertEquals(listOf(ids.first() to "Local", ids[1] to "", ids[2] to ""), writes)
+        writes.clear()
+        assertTrue(save("", ids.first()).isFailure)
+        assertEquals(ids.map { it to "" }, writes)
+        writes.clear()
+        assertTrue(save("", null).isSuccess)
+        assertEquals(ids.map { it to "" }, writes)
+    }
 
     @Test fun keepsPinnedPositionAndPrimaryButOpensLatest() {
         val primary = chat(info.copy(isFavorite = true), 1)

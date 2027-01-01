@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.conversation
 
+import chat.schildi.revenge.compose.destination.inbox.currentChatAlias
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
@@ -78,7 +79,7 @@ fun BoxWithConstraintsScope.RoomPreviewScreen(
 
     val avatarUrl = roomInfo?.avatarUrl ?: roomPreview?.avatarUrl
     val roomName = roomInfo?.name ?: roomPreview?.name
-    val privateRoomName = roomInfo?.privateRoomName
+    val privateRoomName = currentChatAlias(viewModel.sessionId, viewModel.roomInfo)
     val currentUserMembership = roomInfo?.currentUserMembership ?: roomPreview?.membership
     val inviter = roomInfo?.inviter
     val roomType = roomPreview?.roomType
@@ -138,7 +139,7 @@ fun BoxWithConstraintsScope.RoomPreviewScreen(
                                 AvatarImage(
                                     source = avatarUrl?.let { MediaSource(it) },
                                     size = 128.dp,
-                                    displayName = roomName ?: viewModel.roomId.value,
+                                    displayName = privateRoomName ?: roomName ?: viewModel.roomId.value,
                                     modifier = Modifier.keyFocusable(
                                         role = FocusRole.NESTED_AUX_ITEM,
                                         actionProvider = actionProvider(

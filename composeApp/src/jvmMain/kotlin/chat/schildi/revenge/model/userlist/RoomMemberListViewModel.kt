@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model.userlist
 
+import chat.schildi.revenge.model.withChatAlias
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -168,7 +169,7 @@ class RoomMemberListViewModel(
     )
 
     override val windowTitle: StateFlow<ComposableStringHolder> = combine(
-        roomInfo,
+        roomInfo.withChatAlias(sessionId),
         entries,
     ) { info, sections ->
         windowTitle(roomId, info, sections?.people?.size)
@@ -212,7 +213,7 @@ class RoomMemberListViewModel(
                 Res.plurals.room_members_title_in_room_loaded.toStringHolder(
                     memberCount,
                     memberCount.toString().toStringHolder(),
-                    (roomInfo.name ?: roomId.value).toStringHolder(),
+                    (roomInfo.privateRoomName ?: roomInfo.name ?: roomId.value).toStringHolder(),
                 )
             }
         }

@@ -1,5 +1,6 @@
 package chat.schildi.revenge.model
 
+import io.element.android.libraries.matrix.api.MatrixClient
 import chat.schildi.revenge.ScCoroutines
 import chat.schildi.revenge.UiState
 import io.element.android.libraries.matrix.api.core.RoomId
@@ -76,7 +77,12 @@ internal fun MergedChatsContent.separate(room: RoomId) = copy(people = people.ma
 })
 
 /** One row of the inbox: a single chat, or all the chats of a person with the most recent one first. */
-data class PersonChats(val primary: ScopedRoomSummary, val chats: List<ScopedRoomSummary>) {
+data class PersonChats(
+    val primary: ScopedRoomSummary,
+    val chats: List<ScopedRoomSummary>,
+    val alias: String? = primary.summary.info.chatAlias,
+) {
+    val displayName get() = alias ?: primary.summary.info.name ?: primary.key.roomId.value
     val latest get() = chats.first()
     val isMerged get() = chats.size > 1
 }
@@ -97,7 +103,8 @@ internal fun List<ScopedRoomSummary>.groupByPerson(people: Map<SessionId, List<M
         if (!done.add(person)) return@mapNotNull null
         val chats = members.getValue(person).sortedByDescending { it.activityTime ?: 0L }
         val order = person.second.roomIds
-        PersonChats(chats.minBy { order.indexOf(it.summary.roomId) }, chats)
+        val ordered = chats.sortedBy { order.indexOf(it.summary.roomId) }
+        PersonChats(ordered.first(), chats, ordered.map { it.summary.info }.firstAlias())
     }
 }
 
@@ -180,14 +187,21 @@ object MergedChats {
         it.separate(key.roomId)
     }
 
-    private suspend fun update(session: SessionId, change: (MergedChatsContent) -> MergedChatsContent): Result<Unit> =
+    internal suspend fun withPerson(key: ScopedRoomId, expected: MergedPerson?, write: suspend (MatrixClient) -> Result<Unit>) =
+        update(key.sessionId) { current ->
+            current.checkPerson(key.roomId, expected)
+            write(this).getOrThrow()
+            current
+        }
+
+    private suspend fun update(session: SessionId, change: suspend MatrixClient.(MergedChatsContent) -> MergedChatsContent): Result<Unit> =
         writing.withLock {
             try {
                 val client = UiState.currentClientFor(session) ?: error("Account unavailable")
                 val stored = parseMergedChats(client.getAccountData(MERGED_CHATS_TYPE).getOrThrow()) ?: MergedChatsContent()
                 val pending = written.value[session]?.pending(stored)
                 val current = pending?.content ?: stored
-                val next = change(current)
+                val next = client.change(current)
                 if (next != current) {
                     client.setAccountData(MERGED_CHATS_TYPE, json.encodeToString(MergedChatsContent.serializer(), next)).getOrThrow()
                     written.update { it + (session to PendingMergedChats(next, pending?.previous.orEmpty() + current)) }

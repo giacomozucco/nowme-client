@@ -174,7 +174,7 @@ fun ComposerRow(
             }
             if (isLoadingAttachment) ComposerAttachment(null, true, {}, Modifier.widthIn(max = 280.dp))
         }
-        val bodyValidationError = remember(draftState.rawBody) { draftState.bodyValidationError() }
+        val bodyValidationError = remember(draftState.type, draftState.textContent.text) { draftState.bodyValidationError() }
         if (bodyValidationError != null) {
             Text(
                 bodyValidationError,

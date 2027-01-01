@@ -793,6 +793,7 @@ private fun ConversationContent(
                                 for (info in listState.layoutInfo.visibleItemsInfo) {
                                     if (info.offset < 0 || info.index >= bestIndex) continue
                                     val event = renderedItems.getOrNull(info.index)?.item as? MatrixTimelineItem.Event
+                                    if (info.key != event?.eventId) continue
                                     seenId = event?.eventId ?: continue
                                     bestIndex = info.index
                                 }

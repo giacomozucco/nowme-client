@@ -116,6 +116,7 @@ fun InboxRow(
     person: PersonChats,
     openRoom: ScopedRoomSummary,
     draftPreview: String?,
+    openAlias: (ScopedRoomKey) -> Unit,
     openContact: (ScopedRoomKey, Boolean) -> Unit,
     user: MatrixUser?,
     needsAccountDisambiguation: Boolean,
@@ -130,7 +131,7 @@ fun InboxRow(
         val actionContext = currentActionContext()
         WithContextMenu(
             focusId = focusId,
-            entries = room.contextMenu(viewModel, focusId, person, openContact),
+            entries = room.contextMenu(viewModel, focusId, person, openAlias, openContact),
         ) { openContextMenu ->
             val forceOpenAtUnread = ScPrefs.FORCE_OPEN_AT_UNREAD.value()
             chat.schildi.revenge.compose.components.TriageSwipe(person,
@@ -145,14 +146,14 @@ fun InboxRow(
                             actionProvider = buildNavigationActionProvider(
                                 initialTitle = {
                                     ConversationViewModel.windowTitle(
-                                        roomInfo = primary.info,
+                                        roomInfo = primary.info.copy(privateRoomName = person.alias),
                                         accountUserDisplayName = user?.displayName,
                                         sessionId = room.sessionId,
                                     )
                                 },
                                 keyActions = inboxRowKeyboardActionProvider(viewModel, person, isInvite = room.summary.isInvite()),
                                 secondaryAction = openContextMenu,
-                                copyActions = plainTextCopyAction { primary.info.name },
+                                copyActions = plainTextCopyAction { person.displayName },
                             ) {
                                 val destination = Destination.Conversation(
                                     openRoom.sessionId,
@@ -194,7 +195,7 @@ fun InboxRow(
                         AvatarImage(
                             source = avatarSource,
                             size = Dimens.Inbox.avatar,
-                            displayName = primary.info.name ?: "",
+                            displayName = person.displayName,
                             fallbackColorSource = bridgeProtocol?.avatarUrl?.let(::MediaSource),
                         )
                         val protocol = room.summary.info.bridgeState.firstOrNull { it.protocol?.avatarUrl != null }?.protocol
@@ -293,8 +294,8 @@ private fun RowScope.ScNameAndTimestampRow(
 ) {
     val room = person.primary.summary
     // Name
-    val primaryName = room.info.privateRoomName ?: room.info.name ?: room.roomId.value
-    val secondaryName = if (room.info.privateRoomName != null && room.info.name != null) {
+    val primaryName = person.displayName
+    val secondaryName = if (person.alias != null && room.info.name != null) {
         room.info.name
     } else {
         null
@@ -662,15 +663,23 @@ private fun inboxRowKeyboardActionProvider(
     return ownHandler.hierarchicalKeyboardActionProvider()
 }
 
+internal fun deriveCanonicalSpaceAvatar(
+    canonicalSpaceParent: String?,
+    lookup: (String) -> Pair<String?, String?>?,
+): String? {
+    var current = canonicalSpaceParent
+    val visited = hashSetOf<String>()
+    while (current != null && visited.add(current)) {
+        val (avatarUrl, nextParent) = lookup(current) ?: return null
+        if (avatarUrl != null) return avatarUrl
+        current = nextParent
+    }
+    return null
+}
+
 private fun Map<ScopedRoomKey, RoomSummary>.deriveCanonicalSpaceAvatarRecursive(
     sessionId: SessionId,
-    canonicalSpaceParent: String?
-): String? {
-    canonicalSpaceParent ?: return null
-    val key = ScopedRoomKey(sessionId, RoomId(canonicalSpaceParent))
-    val summary = get(key)
-    summary?.info?.avatarUrl?.let {
-        return it
-    }
-    return deriveCanonicalSpaceAvatarRecursive(sessionId, summary?.info?.canonicalSpaceParent)
+    canonicalSpaceParent: String?,
+): String? = deriveCanonicalSpaceAvatar(canonicalSpaceParent) { spaceId ->
+    get(ScopedRoomKey(sessionId, RoomId(spaceId)))?.info?.let { it.avatarUrl to it.canonicalSpaceParent }
 }

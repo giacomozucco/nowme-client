@@ -1,5 +1,7 @@
 package chat.schildi.revenge.notification
 
+import chat.schildi.revenge.model.firstAlias
+import chat.schildi.revenge.model.chatAlias
 import chat.schildi.revenge.model.MERGED_CHATS_TYPE
 import chat.schildi.revenge.model.RevengeRoomListDataSource
 import chat.schildi.revenge.model.knownPeople
@@ -16,6 +18,7 @@ private const val COLD_READ_TIMEOUT_MS = 1_000L
 internal data class MergedNotificationPresentation(
     val title: String?,
     val avatarUrl: String?,
+    val hasAlias: Boolean = false,
 )
 
 internal fun RoomInfo.networkLabel(matrixLabel: String): String =
@@ -83,7 +86,7 @@ internal suspend fun resolveMergedNotification(
                 null
             }
         }
-    } ?: return MergedNotificationPresentation(fallbackTitle, fallbackAvatarUrl)
+    }
 
     suspend fun roomInfo(id: RoomId): RoomInfo? =
         (if (warm) RevengeRoomListDataSource.cachedRoom(sessionId, id)?.summary?.info else null)
@@ -94,11 +97,24 @@ internal suspend fun resolveMergedNotification(
                 }
             }
 
-    val primaryInfo = person.roomIds.firstNotNullOfOrNull { roomInfo(it) }
-    val thisInfo = if (primaryInfo?.id == roomId) primaryInfo else roomInfo(roomId)
-    val personName = primaryInfo?.let { it.privateRoomName ?: it.name }?.takeIf(String::isNotBlank) ?: fallbackTitle
+    if (person == null) {
+        val alias = if (warm) RevengeRoomListDataSource.cachedRoom(sessionId, roomId)?.summary?.info?.chatAlias
+            else client?.let { roomInfo(roomId)?.chatAlias }
+        return MergedNotificationPresentation(alias ?: fallbackTitle, fallbackAvatarUrl, alias != null)
+    }
+    val infos = mutableListOf<RoomInfo>()
+    withTimeoutOrNull(COLD_READ_TIMEOUT_MS) {
+        for (id in person.roomIds) {
+            roomInfo(id)?.let { infos.add(it) }
+            if (infos.any { it.id == roomId } && infos.firstAlias() != null) break
+        }
+    }
+    val primaryInfo = infos.firstOrNull()
+    val thisInfo = infos.firstOrNull { it.id == roomId }
+    val alias = infos.firstAlias()
+    val personName = alias ?: primaryInfo?.name?.takeIf(String::isNotBlank) ?: fallbackTitle
     val network = thisInfo?.networkLabel(matrixNetworkLabel)
     val title = personName?.let { formatPersonWithNetwork(it, network) }
     val avatarUrl = primaryInfo?.let { it.avatarUrl ?: it.heroes.singleOrNull()?.avatarUrl } ?: fallbackAvatarUrl
-    return MergedNotificationPresentation(title = title, avatarUrl = avatarUrl)
+    return MergedNotificationPresentation(title = title, avatarUrl = avatarUrl, hasAlias = alias != null)
 }

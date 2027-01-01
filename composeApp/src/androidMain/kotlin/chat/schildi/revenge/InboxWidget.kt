@@ -23,6 +23,7 @@ import chat.schildi.revenge.model.MergedChats
 import chat.schildi.revenge.model.PersonChats
 import chat.schildi.revenge.model.RevengeRoomListDataSource
 import chat.schildi.revenge.model.ScopedRoomSummary
+import chat.schildi.revenge.model.archived
 import chat.schildi.revenge.model.groupByPerson
 import chat.schildi.revenge.notification.AndroidNotifier
 import chat.schildi.revenge.preferences.RevengePrefs
@@ -100,8 +101,8 @@ class InboxWidget : AppWidgetProvider() {
                     if (hidden == null || (!loaded && rooms.isEmpty() && !hideText)) return@combine null
                     loaded = loaded || rooms.isNotEmpty()
                     rooms.filter {
-                        it.sessionId.value !in hidden && !it.summary.info.isSpace && !it.summary.info.isLowPriority
-                    }.groupByPerson(people).take(25).let { Triple(it, hideText, reverse) }
+                        it.sessionId.value !in hidden && !it.summary.info.isSpace
+                    }.groupByPerson(people).filterNot { it.archived }.take(25).let { Triple(it, hideText, reverse) }
                 }.filterNotNull().collectLatest { (people, hideText, reverse) ->
                     val missing = mutableMapOf<String, ScopedRoomSummary>()
                     suspend fun update() {
@@ -199,8 +200,8 @@ class InboxWidget : AppWidgetProvider() {
         ): RemoteViews {
             val primary = person.primary
             val latest = person.latest
-            val primaryInfo = primary.summary.info
-            val name = (primaryInfo.privateRoomName ?: primaryInfo.name ?: primary.summary.roomId.value).take(120).ifBlank { "?" }
+
+            val name = person.displayName.take(120).ifBlank { "?" }
             val count = person.chats.sumOf { chat ->
                 val info = chat.summary.info
                 maxOf(info.unreadCount, info.numUnreadMessages, info.notificationCount)

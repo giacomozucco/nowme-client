@@ -66,7 +66,10 @@ internal fun decideDraft(
     now: Long, origin: String, encrypted: Boolean, resumed: Boolean = false,
 ): DraftAction {
     if (encrypted || local == null) return DraftAction.KEEP
-    if (resumed && remote != null && remote.body != local) return DraftAction.APPLY
+    if (resumed && remote != null && remote.body != local) {
+        if (remote.id == history.previousId && history.synced?.body == local) return DraftAction.KEEP
+        return DraftAction.APPLY
+    }
     val last = history.synced
     val dirty = history.clearing || local != (last?.body ?: DraftBody())
     if (remote == null || remote.id == history.previousId ||
@@ -88,6 +91,14 @@ internal fun decideDraft(
     ) return DraftAction.PUSH
     return DraftAction.APPLY
 }
+
+/**
+ * Captions, notices, emotes and stickers start from the text in the composer. The server still holds what was typed
+ * before the change of type, and would bring it back. Null for edits and reactions: they only set that text aside.
+ */
+internal fun DraftHistory.afterSent(draft: DraftValue, now: Long): DraftHistory? =
+    if (!draft.type.sendsNewTimelineMessage()) null
+    else copy(changed = now, sent = draft.textContent.text.takeIf { it.isNotEmpty() }, clearing = true)
 
 internal object SyncedDrafts {
     val ready = CompletableDeferred<Unit>()
@@ -117,10 +128,8 @@ internal object SyncedDrafts {
     }
 
     fun sent(key: DraftKey, draft: DraftValue) {
-        if (key.threadId != null || draft.type != DraftType.TEXT || key !in eligible.value) return
-        val body = draft.textContent.text
-        val old = history[key] ?: DraftHistory()
-        history[key] = old.copy(changed = System.currentTimeMillis(), sent = body.takeIf { it.isNotEmpty() }, clearing = true)
+        if (key.threadId != null || key !in eligible.value) return
+        history[key] = (history[key] ?: DraftHistory()).afterSent(draft, System.currentTimeMillis()) ?: return
         changes.update { it + 1 }
     }
 

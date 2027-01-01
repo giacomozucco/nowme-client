@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination.conversation
 
+import chat.schildi.revenge.compose.destination.inbox.currentChatAlias
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -99,12 +100,13 @@ fun ConversationTopNavigation(
     loading: Boolean = false,
 ) {
     val roomInfo = viewModel.roomInfo.collectAsState().value
+    val roomName = currentChatAlias(viewModel.sessionId, viewModel.roomInfo) ?: roomInfo?.name
     val title = if (LocalThreadId.current != null) {
-        roomInfo?.name?.let {
+        roomName?.let {
             stringResource(Res.string.thread_in, it)
         } ?: stringResource(Res.string.thread)
     } else {
-        roomInfo?.name ?: ""
+        roomName ?: ""
     }
     val avatar = roomInfo?.avatarUrl?.let { MediaSource(it) }
         ?: roomInfo?.takeIf { it.isDirect }?.heroes?.singleOrNull()?.avatarUrl?.let(::MediaSource)

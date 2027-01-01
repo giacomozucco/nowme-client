@@ -61,7 +61,7 @@ object NotifiableRoomSubscriber {
                 } else {
                     // TODO not an error
                     log.e { "Subscribing to $roomId via $sessionId" }
-                    room.subscribeToSync()
+                    room.use { it.subscribeToSync() }
                     currentSubscribed += pair
                 }
             }

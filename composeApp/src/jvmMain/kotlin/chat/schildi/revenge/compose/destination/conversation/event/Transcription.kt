@@ -186,6 +186,17 @@ internal fun Transcript(event: String, voice: MessageTypeWithAttachment, own: Bo
     }
 }
 
+internal suspend fun disconnectOnCancellation(disconnect: () -> Unit): Job {
+    val sender = currentCoroutineContext().job
+    return CoroutineScope(currentCoroutineContext()).launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+        try {
+            awaitCancellation()
+        } finally {
+            if (!sender.isActive) disconnect()
+        }
+    }
+}
+
 private suspend fun transcribe(key: Key, request: Request, owner: Job): State.Done {
     val uri = URI(request.endpoint)
     require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.fragment == null && uri.query == null)
@@ -204,10 +215,7 @@ private suspend fun transcribe(key: Key, request: Request, owner: Job): State.Do
         val base = request.endpoint.removeSuffix("/trascrivi")
         val authorization = voiceAuthorization(key.session, base)
         val sender = currentCoroutineContext().job
-        val watcher = GlobalActionsScope.launch(Dispatchers.IO) {
-            while (sender.isActive) delay(100)
-            connection.disconnect()
-        }
+        val watcher = disconnectOnCancellation { connection.disconnect() }
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 15000

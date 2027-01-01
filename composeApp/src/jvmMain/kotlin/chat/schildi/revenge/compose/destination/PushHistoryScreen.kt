@@ -1,5 +1,6 @@
 package chat.schildi.revenge.compose.destination
 
+import chat.schildi.revenge.model.aliasFor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -192,7 +193,7 @@ private fun PushHistoryRow(
     needsDisambiguation: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val roomName = roomInfo?.name?.takeIf(String::isNotEmpty)
+    val roomName = roomInfo?.aliasFor(event.sessionId) ?: roomInfo?.name?.takeIf(String::isNotEmpty)
         ?: event.roomId?.value
         ?: event.sessionId.value
     val rowTitle = when (event) {

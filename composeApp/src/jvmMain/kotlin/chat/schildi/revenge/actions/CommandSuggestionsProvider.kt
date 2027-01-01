@@ -1,5 +1,6 @@
 package chat.schildi.revenge.actions
 
+import chat.schildi.revenge.model.aliasFor
 import chat.schildi.lib.preferences.ScPrefContainer
 import chat.schildi.lib.preferences.ScPrefs
 import chat.schildi.lib.preferences.findPreference
@@ -106,7 +107,7 @@ class CommandSuggestionsProvider(
                 it.sessionId,
                 CommandSuggestion(
                     it.summary.roomId.value,
-                    it.summary.info.name?.toStringHolder()
+                    it.summary.info.let { info -> info.aliasFor(it.sessionId) ?: info.name }?.toStringHolder()
                 )
             )
         }.distinct()
@@ -121,7 +122,7 @@ class CommandSuggestionsProvider(
                     room.sessionId,
                     CommandSuggestion(
                         alias.value,
-                        room.summary.info.name?.toStringHolder(),
+                        room.summary.info.let { info -> info.aliasFor(room.sessionId) ?: info.name }?.toStringHolder(),
                     )
                 )
             }
@@ -572,6 +573,6 @@ fun List<SpaceBuilderRoom>.toSuggestions() =
     distinctBy { it.id.roomId }.map {
         CommandSuggestion(
             it.summary.roomId.value,
-            it.summary.info.name?.toStringHolder()
+            it.summary.info.let { info -> info.aliasFor(it.client.sessionId) ?: info.name }?.toStringHolder()
         )
     }
