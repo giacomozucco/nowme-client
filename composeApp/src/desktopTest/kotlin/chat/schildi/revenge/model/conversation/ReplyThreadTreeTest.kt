@@ -12,6 +12,35 @@ import kotlin.test.assertTrue
 class ReplyThreadTreeTest {
 
     @Test
+    fun plainHtmlReplyToBotReplyInUnencryptedRoom() {
+        val events = listOf(
+            "root" to """{"sender":"@human:example.org","type":"m.room.message","origin_server_ts":1,
+                "content":{"msgtype":"m.text","body":"How?"}}""",
+            "bot" to """{"sender":"@bot:example.org","type":"m.room.message","origin_server_ts":2,
+                "content":{"msgtype":"m.text","body":"Run help","format":"org.matrix.custom.html",
+                "formatted_body":"<ol><li><code>help</code> <a href='https://example.org'>Docs</a></li></ol>",
+                "m.relates_to":{"m.in_reply_to":{"event_id":"root"}}}}""",
+            "followup" to """{"sender":"@human:example.org","type":"m.room.message","origin_server_ts":3,
+                "content":{"msgtype":"m.text","body":"Thanks","m.relates_to":{"m.in_reply_to":{"event_id":"bot"}}}}""",
+        )
+        val nodes = events.associate { (id, json) ->
+            val meta = assertNotNull(parseRawEventMeta(json))
+            assertFalse(meta.isEncrypted)
+            id to ReplyTreeInput(id, meta.inReplyToEventId, meta.timestamp)
+        }
+        for (focus in listOf("bot", "followup")) {
+            assertEquals(
+                listOf(
+                    ReplyTreeRow("root", 0, false),
+                    ReplyTreeRow("bot", 1, focus == "bot"),
+                    ReplyTreeRow("followup", 2, focus == "followup"),
+                ),
+                buildReplyThreadTree(focus, nodes),
+            )
+        }
+    }
+
+    @Test
     fun linearChainOrdersOldestAncestorToNewestReply() {
         val nodes = listOf(
             ReplyTreeInput("a", null, 100L),

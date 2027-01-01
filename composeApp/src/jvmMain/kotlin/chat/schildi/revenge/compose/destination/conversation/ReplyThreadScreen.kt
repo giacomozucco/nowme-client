@@ -131,6 +131,7 @@ import shire.res.generated.resources.action_view_event_source
 import shire.res.generated.resources.action_view_reactions
 import shire.res.generated.resources.action_view_user
 import shire.res.generated.resources.reply_thread_deleted_parent
+import shire.res.generated.resources.reply_thread_error
 import shire.res.generated.resources.reply_thread_jump_to_chat
 import shire.res.generated.resources.reply_thread_load_more
 import shire.res.generated.resources.reply_thread_loading
@@ -159,6 +160,7 @@ fun ReplyThreadScreen(
     )
     publishTitle(viewModel)
 
+    val loadFailed by viewModel.loadFailed.collectAsState()
     val threadState = viewModel.state.collectAsState().value
     val roomInfo = viewModel.roomInfo.collectAsState().value
     val roomMembersById = viewModel.roomMembersById.collectAsState().value
@@ -216,11 +218,19 @@ fun ReplyThreadScreen(
             Column(contentModifier.fillMaxSize()) {
                 ConversationDetailsTopNavigation(stringResource(Res.string.reply_thread_title))
 
+                if (loadFailed) {
+                    Text(
+                        text = stringResource(Res.string.reply_thread_error),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.fillMaxWidth().padding(Dimens.windowPadding),
+                    )
+                }
                 if (threadState == null || threadState.items.isEmpty()) {
+                    if (loadFailed) return@Column
                     EmptyListScreen(
                         title = Res.string.reply_thread_loading.toStringHolder(),
                         icon = rememberVectorPainter(Icons.Default.Forum),
-                        renderedSearchTerm = null,
+                        isSearching = false,
                         isLoading = true,
                         loadState = viewModel.loadState,
                         modifier = Modifier.fillMaxWidth().weight(1f),
@@ -426,6 +436,13 @@ private fun ReplyThreadRow(
                 ) {
                     when (item) {
                         is ReplyThreadItem.TimelineEvent -> {
+                            val overlay = remember(item.event, timestampSettings) {
+                                runCatching { item.event.timestampOverlayContent(timestampSettings) }
+                            }
+                            if (overlay.isFailure) {
+                                Text(stringResource(Res.string.reply_thread_error), color = MaterialTheme.colorScheme.error)
+                                return@Column
+                            }
                             EventContentLayout(
                                 eventId = item.eventId,
                                 content = item.event.content,
@@ -434,9 +451,7 @@ private fun ReplyThreadRow(
                                 senderId = item.event.sender,
                                 senderProfile = item.event.senderProfile,
                                 isOwn = item.event.isOwn,
-                                timestamp = remember(item.event, timestampSettings) {
-                                    item.event.timestampOverlayContent(timestampSettings)
-                                },
+                                timestamp = overlay.getOrNull(),
                                 isSameAsPreviousSender = false,
                                 // Parent is already shown directly above in the thread hierarchy.
                                 inReplyTo = null,

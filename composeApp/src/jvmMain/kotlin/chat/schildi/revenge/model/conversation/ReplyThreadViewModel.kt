@@ -100,7 +100,9 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -267,24 +269,34 @@ class ReplyThreadViewModel(
     )
     val loadState = loadStateHolder.state
 
-    private val clientFlow = UiState.selectClient(sessionId, viewModelScope, loadStateHolder)
+    private val _loadFailed = MutableStateFlow(false)
+    val loadFailed = _loadFailed.asStateFlow()
+
+    // stateIn and launchIn start independent children of the ViewModel's supervisor.
+    private val loadingScope = viewModelScope + CoroutineExceptionHandler { _, error ->
+        log.e("Failed to load reply thread", error)
+        _loadFailed.value = true
+    }
+
+    private val clientFlow = UiState.selectClient(sessionId, loadingScope, loadStateHolder)
 
     private val joinedRoomFlow: StateFlow<JoinedRoom?> = clientFlow.map { client ->
         client ?: return@map null
         client.getJoinedRoom(roomId, ScTimelineFilterSettings.IncludeAll).also {
             loadStateHolder.set(LoadCheckPoint.Room, it.asCheckpointLoadedOrFailed())
+            if (it == null) _loadFailed.value = true
         }
-    }.flowClosable().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.flowClosable().stateIn(loadingScope, SharingStarted.Eagerly, null)
 
     val roomInfo = joinedRoomFlow.flatMapLatest { room ->
         room?.roomInfoFlow ?: flowOf(null)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.stateIn(loadingScope, SharingStarted.Eagerly, null)
 
     val roomMembersById: StateFlow<ImmutableMap<UserId, RoomMember>> = joinedRoomFlow.flatMapLatest { room ->
         room?.membersStateFlow?.map { state ->
             state.roomMembers().orEmpty().associateBy { it.userId }.toPersistentMap()
         } ?: flowOf(persistentMapOf())
-    }.stateIn(viewModelScope, SharingStarted.Lazily, persistentMapOf())
+    }.stateIn(loadingScope, SharingStarted.Lazily, persistentMapOf())
 
     val roomPermissions: StateFlow<ConversationPermissions?> = joinedRoomFlow.flatMapLatest { room ->
         room?.permissionsFlow(null) {
@@ -296,7 +308,7 @@ class ReplyThreadViewModel(
                 canPingRoom = it.canOwnUserTriggerRoomNotification(),
             )
         } ?: flowOf(null)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.stateIn(loadingScope, SharingStarted.Eagerly, null)
 
     private val bridgeInfo = roomInfo.map { info ->
         info?.bridgeState
@@ -313,7 +325,7 @@ class ReplyThreadViewModel(
             renderSenderMismatch = !hideForBridgeChat,
             renderUnsignedDevice = !hideForBridgeChat,
         )
-    }.stateIn(viewModelScope, SharingStarted.Lazily, TimestampSettings())
+    }.stateIn(loadingScope, SharingStarted.Lazily, TimestampSettings())
 
     private val _mediaPolicy = MutableStateFlow<ShowMediaPolicy>(ShowMediaPolicy.OptIn())
     val mediaPolicy = _mediaPolicy.asStateFlow()
@@ -333,7 +345,14 @@ class ReplyThreadViewModel(
 
     private val timelineSource: StateFlow<ReplyTimelineSource?> = joinedRoomFlow.map { room ->
         room ?: return@map null
-        val inLive = tryOrNull { room.liveTimeline.isEventLoaded(focusEventId) } == true
+        val inLive = try {
+            room.liveTimeline.isEventLoaded(focusEventId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.w(e) { "Could not check live timeline, trying focused timeline" }
+            false
+        }
         val source = if (inLive) {
             ReplyTimelineSource(room.liveTimeline, isLive = true, owned = false)
         } else {
@@ -342,6 +361,7 @@ class ReplyThreadViewModel(
                 ScTimelineFilterSettings.IncludeAll,
             ).onFailure {
                 if (it is CancellationException) throw it
+                _loadFailed.value = true
                 log.w(it) { "Failed to create focused timeline for $focusEventId; falling back to live timeline" }
             }.getOrNull()
             if (focused != null) {
@@ -352,17 +372,17 @@ class ReplyThreadViewModel(
         }
         loadStateHolder.set(LoadCheckPoint.Timeline, source.asCheckpointLoadedOrPending())
         source
-    }.flowClosable().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.flowClosable().stateIn(loadingScope, SharingStarted.Eagerly, null)
 
     private val rawTimelineItems: StateFlow<List<MatrixTimelineItem>?> = timelineSource.flatMapLatest { source ->
         source?.timeline?.timelineItems?.onEach { items ->
             loadStateHolder.set(LoadCheckPoint.TimelineItems, items.asCheckpointLoadedOrPending(), items.size.toString())
         } ?: flowOf(null)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.stateIn(loadingScope, SharingStarted.Eagerly, null)
 
     private val forwardPaginationStatus: StateFlow<Timeline.PaginationStatus?> = timelineSource.flatMapLatest { source ->
         source?.timeline?.forwardPaginationStatus ?: flowOf(null)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.stateIn(loadingScope, SharingStarted.Eagerly, null)
 
     private val resolvedAncestors = MutableStateFlow<Map<EventId, ResolvedAncestor>>(emptyMap())
     private val timelineParentOverrides = MutableStateFlow<Map<EventId, EventId?>>(emptyMap())
@@ -479,7 +499,7 @@ class ReplyThreadViewModel(
             mayHaveMoreReplies = mayHaveMore,
         )
     }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+        .stateIn(loadingScope, SharingStarted.Lazily, null)
 
     override val windowTitle: StateFlow<ComposableStringHolder?> = roomInfo.map { info ->
         val threadLabel = Res.string.reply_thread_title.toStringHolder()
@@ -489,7 +509,7 @@ class ReplyThreadViewModel(
         } else {
             threadLabel
         }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, Res.string.reply_thread_title.toStringHolder())
+    }.stateIn(loadingScope, SharingStarted.Eagerly, Res.string.reply_thread_title.toStringHolder())
 
     override fun verifyDestination(destination: Destination): Boolean =
         destination is Destination.ReplyThread &&
@@ -516,10 +536,10 @@ class ReplyThreadViewModel(
             }
         }.distinctUntilChanged().onEach {
             _mediaPolicy.value = it
-        }.launchIn(viewModelScope)
+        }.launchIn(loadingScope)
 
         // For focused (non-live) timelines, load forward in bounded steps to discover replies.
-        viewModelScope.launch(Dispatchers.IO) {
+        loadingScope.launch(Dispatchers.IO) {
             timelineSource.collectLatest { source ->
                 if (source != null && !source.isLive) {
                     paginateForwardSteps(source.timeline, INITIAL_FORWARD_PAGES)
@@ -529,7 +549,7 @@ class ReplyThreadViewModel(
 
         // Walk ancestors without cancelling in-flight fetches on timeline updates; conflated so
         // bursts coalesce into one re-check, and uncached transient failures retry on new messages or re-open.
-        viewModelScope.launch(Dispatchers.IO) {
+        loadingScope.launch(Dispatchers.IO) {
             combine(joinedRoomFlow, timelineSource) { room, source ->
                 if (room != null && source != null) room to source else null
             }.distinctUntilChanged().collectLatest { pair ->
@@ -550,7 +570,7 @@ class ReplyThreadViewModel(
     fun loadMoreReplies() {
         val source = timelineSource.value ?: return
         if (source.isLive || isLoadingMoreReplies.value) return
-        viewModelScope.launch(Dispatchers.IO) {
+        loadingScope.launch(Dispatchers.IO) {
             paginateForwardSteps(source.timeline, MORE_FORWARD_PAGES)
         }
     }
@@ -564,6 +584,7 @@ class ReplyThreadViewModel(
                 val reachedEnd = timeline.paginate(Timeline.PaginationDirection.FORWARDS)
                     .onFailure {
                         if (it is CancellationException) throw it
+                        _loadFailed.value = true
                         log.w(it) { "Forward pagination stopped at step $step" }
                     }
                     .getOrNull() ?: break
@@ -638,7 +659,14 @@ class ReplyThreadViewModel(
         timeline: Timeline,
         eventId: EventId,
     ): ResolvedAncestor? {
-        val details = tryOrNull { timeline.loadReplyDetails(eventId) }
+        val details = try {
+            timeline.loadReplyDetails(eventId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.w(e) { "Could not load reply details" }
+            null
+        }
         val rawResult = room.fetchRawEvent(eventId)
             .onFailure {
                 if (it is CancellationException) throw it
